@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Analysis outputs (generated at runtime)
+output/
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local secrets / env
+.env
+.env.*
+
+# Do not commit real patient/research data (keep dummy only)
+input/Data/Final/Total_New_ver_Merged_Final.xlsx
+input/Data/Final/*_Final.xlsx
+!input/Data/Final/dummy_data.xlsx
+
+# Pre-publication: real feature name mapping (local only)
+private/
+feature_name_map.json
