@@ -93,8 +93,12 @@ AUTO_CONFIRM=0 python main_p.py
 - For local runs with your own data, replace `dummy_data.xlsx` using the same sheet name (`Merged`) and keep a `DH` column. Rename columns to match `src/shared_features.py`, or restore real names locally via your private mapping.
 - Target definition: `DH < 18` → sarcopenia (0), `DH ≥ 18` → normal (1)
 
-## License
+## License and Acknowledgements
 
-MIT — see [LICENSE](LICENSE) for details.
+This research code has been developed by the Functional Nutrition Microbiome Laboratory (기능성 영양 마이크로바이옴 연구실), including Minkyung Son, Subin Hwang, Hyunsook Kim and others. It is distributed under a **Non-Commercial Research License**. The Software may be used for non-commercial research, education, and academic purposes only. **Commercial use, sale, and commercial sublicensing are not permitted.** Patent rights are reserved by the copyright holders.
 
-Please update the copyright year and author name in `LICENSE` before publishing.
+See [LICENSE](LICENSE) for the full license text. For commercial licensing inquiries, please use the contact information below.
+
+## Contact
+
+For questions about this repository, please contact Minkyung Son at [smkkms402@gmail.com](mailto:smkkms402@gmail.com).
