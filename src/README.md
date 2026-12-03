@@ -9,7 +9,7 @@
 | `models.py` | 분류 모델 |
 | `model_search.py` | 모델 하이퍼파라미터 탐색 |
 | `roc_metrics.py` | 5-fold 성능표 함수. 실제 5-fold는 `main_p.py`의 `StratifiedGroupKFold` |
-| `visualization_p.py` | `main_p.py`가 저장하는 혼동행렬, SHAP, PCA |
+| `visualization_p.py` | 혼동행렬, SHAP, PCA 그림을 만듦 |
 | `stable_pca.py` | PCA 입력 엑셀과 좌표·loading 엑셀 |
 | `sta_bootstrap.py` | AUC 부트스트랩 |
 | `sta_NRI.py` | NRI 계산 |

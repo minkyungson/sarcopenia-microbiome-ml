@@ -18,7 +18,7 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 │   ├── models.py                  # Classifiers
 │   ├── model_search.py            # Hyperparameter search
 │   ├── roc_metrics.py             # 5-fold metric helpers
-│   ├── visualization_p.py         # Confusion matrix, SHAP, PCA
+│   ├── visualization_p.py         # Creates confusion matrix, SHAP, and PCA figures
 │   ├── stable_pca.py              # PCA input, coordinate, and loading Excel
 │   ├── sta_bootstrap.py           # AUC bootstrap
 │   └── sta_NRI.py                 # NRI
@@ -37,7 +37,7 @@ Result folders are created when `main_p.py` runs and are not stored in the repos
 | `models.py` | Default ML classifiers (Logistic, RF, SVM, XGBoost, etc.) |
 | `model_search.py` | Hyperparameter grids for Smart Conservative GridSearch |
 | `roc_metrics.py` | 5-fold OOF and Table 2 helpers. `main_p.py` runs 5-fold with `StratifiedGroupKFold`. |
-| `visualization_p.py` | Figures produced by `main_p.py`: confusion matrix, SHAP summary, and PCA (score plot, scree, loadings) |
+| `visualization_p.py` | Creates confusion matrix, SHAP summary, and PCA figures (score plot, scree, loadings) |
 | `stable_pca.py` | PCA input Excel, plus coordinate and loading Excel |
 | `sta_bootstrap.py` | Bootstrap comparison of AUC |
 | `sta_NRI.py` | Net reclassification improvement |
