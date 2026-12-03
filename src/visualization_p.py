@@ -11,6 +11,8 @@ import os
 import platform
 import re
 import matplotlib.colors as mcolors
+
+from pathlib import Path
 from math import pi
 from sklearn.metrics import roc_curve, auc, brier_score_loss, roc_auc_score, confusion_matrix, accuracy_score
 from sklearn.calibration import calibration_curve
@@ -189,40 +191,19 @@ class Visualizer:
     def __init__(self, save_dir="results", date_suffix=""):
         self.base_dir = save_dir
         self.date_suffix = date_suffix
-        self._microbiome_feature_set = self._build_microbiome_feature_set()
-    
-    def _build_microbiome_feature_set(self):
-        """
-        미생물명 매칭용 집합 생성.
-        shared feature 목록이 있으면 함께 로드하고, 없으면 prefix 규칙(B./A.)만 사용.
-        """
-        try:
-            # GitHub 업로드: 외부 shared_features_1348 대신 src.shared_features 사용
-            from src.shared_features import MICROBIOME_FEATURES_MANUAL
-            raw = set(str(x) for x in MICROBIOME_FEATURES_MANUAL)
-            sanitized = set(re.sub(r'[\s\[\]<>]+', '_', str(x)) for x in MICROBIOME_FEATURES_MANUAL)
-            return raw | sanitized
-        except Exception:
-            return set()
     
     def _is_microbiome_label(self, text):
-        """축/범례 텍스트가 미생물명인지 판별."""
+        """축/범례 텍스트가 미생물명인지 판별. B. 또는 A.로 시작하면 미생물명."""
         label = str(text).strip()
         if not label:
             return False
-        if label in self._microbiome_feature_set:
-            return True
-        normalized = re.sub(r'[\s\[\]<>]+', '_', label)
-        if normalized in self._microbiome_feature_set:
-            return True
-        # 미생물 feature 접두 규칙(예: B...., A....)
         return label.startswith("B.") or label.startswith("A.")
 
     def _format_microbiome_display_name(self, text):
         """
-        컬럼명(A/B.group.Genus_species...)을 표시용 학명(Genus species) 형태로.
-        예: B.Grp.Genus_species -> Genus species
-        잠정 속 표기 대괄호는 제거: B.Grp.[Genus]_species -> Genus species
+        컬럼명(A/B.분류태그.Genus_species...)을 표시용 학명(Genus species) 형태로.
+        예: Taxon_1 -> Taxon 1
+        잠정 속 표기 대괄호는 제거: B.Bai.[Clostridium]_leptum -> Clostridium leptum
         (접두 A/B.{그룹코드}. 를 제거한 뒤 밑줄·점을 공백으로 치환)
         """
         def _squish_display(s):
@@ -612,7 +593,7 @@ class Visualizer:
         from matplotlib.ticker import FuncFormatter
         save_path = self._check_dir("01_Preprocessing")
 
-        # 전체 이름이 있는 균주(A.Grp.Genus_species 형식)를 우선 선택
+        # 전체 이름이 있는 균주(A.Eur.Methanobrevibacter 형식)를 우선 선택
         full_name_cols = [col for col in df_original.columns if str(col).count('.') >= 2]
         short_name_cols = [col for col in df_original.columns if str(col).count('.') < 2]
         
@@ -755,15 +736,25 @@ class Visualizer:
         'SetB': {'tick_fontsize': 20, 'label_fontsize': 22, 'title_fontsize': 24, 'bar_spacing': 4.0, 'height_per_bar': 0.38, 'left_margin': 0.35, 'bar_height_ratio': 0.65},
         'SetC': {'tick_fontsize': 20, 'label_fontsize': 22, 'title_fontsize': 24, 'bar_spacing': 4.0, 'height_per_bar': 0.38, 'left_margin': 0.35, 'bar_height_ratio': 0.65},
     }
-    def plot_lasso_coefs(self, lasso_model, feature_names, top_n=50, filename_suffix="", dpi=2000):
+    def plot_lasso_coefs(self, lasso_model=None, feature_names=None, top_n=50, filename_suffix="", dpi=2000, coefs_array=None,
+                         fixed_figsize=None, fixed_margins_in=None):
+        # [REVISION] fixed_figsize=(w, h) 인치, fixed_margins_in=(left, right, bottom, top) 인치: Set끼리 그림·축 크기를 같게 저장
         save_path = self._check_dir("02_FeatureSelection")
         
-        if hasattr(lasso_model, 'coef_'):
+        # 1. 계수 추출: 단일 ML 모델, dummy 모델, 또는 직접 전달받은 배열 모두 지원
+        if coefs_array is not None:
+            coefs = np.array(coefs_array).flatten()
+        elif lasso_model is not None and hasattr(lasso_model, 'coef_'):
             coefs = lasso_model.coef_.flatten()
         else:
-            return  # 계수가 없는 모델이면 패스
+            print(f"  [Warning] LASSO 모델이나 계수 배열이 없습니다 ({filename_suffix}).")
+            return
         
-        # 0이 아닌 것만 추출
+        if feature_names is None or len(feature_names) != len(coefs):
+            print(f"  [Error] 변수명 리스트가 없거나 계수 개수와 일치하지 않습니다 ({filename_suffix}).")
+            return
+            
+        # 2. 0이 아닌 것만 추출
         mask = coefs != 0
         active_coefs = coefs[mask]
         active_names = np.array(feature_names)[mask]
@@ -772,7 +763,7 @@ class Visualizer:
             print(f"  [Warning] LASSO 선택 변수가 없습니다 ({filename_suffix}).")
             return
 
-        # 중요도(절대값) 순 정렬
+        # 3. 중요도(절대값) 순 정렬
         idx = np.argsort(np.abs(active_coefs))
         sorted_coefs = active_coefs[idx]
         sorted_names = active_names[idx]
@@ -781,31 +772,42 @@ class Visualizer:
         if top_n is not None and len(sorted_coefs) > top_n:
             sorted_coefs = sorted_coefs[-top_n:]
             sorted_names = sorted_names[-top_n:]
-        
-        title_suffix = ""
-
-        # Set 구분 후 해당 스타일 적용
+            
+        # 4. Set 구분 후 해당 스타일 적용 (클래스 딕셔너리 부재 시를 대비한 안전 폴백)
         suffix_upper = (filename_suffix or "").upper()
-        if "SETA" in suffix_upper or "SET_A" in suffix_upper or "CLINICAL" in suffix_upper:
-            style = self._LASSO_STYLE['SetA']
-        elif "SETB" in suffix_upper or "SET_B" in suffix_upper or "MICROBIOME" in suffix_upper:
-            style = self._LASSO_STYLE['SetB']
-        elif "SETC" in suffix_upper or "SET_C" in suffix_upper or "INTEGRATED" in suffix_upper:
-            style = self._LASSO_STYLE['SetC']
+        
+        default_style = {
+            'tick_fontsize': 10, 'label_fontsize': 12, 'title_fontsize': 14,
+            'bar_spacing': 1.0, 'height_per_bar': 0.3, 'left_margin': 0.3, 'bar_height_ratio': 0.6
+        }
+        
+        if hasattr(self, '_LASSO_STYLE') and isinstance(self._LASSO_STYLE, dict):
+            if "SETA" in suffix_upper or "SET_A" in suffix_upper or "CLINICAL" in suffix_upper:
+                style = self._LASSO_STYLE.get('SetA', default_style)
+            elif "SETB" in suffix_upper or "SET_B" in suffix_upper or "MICROBIOME" in suffix_upper:
+                style = self._LASSO_STYLE.get('SetB', default_style)
+            elif "SETC" in suffix_upper or "SET_C" in suffix_upper or "INTEGRATED" in suffix_upper:
+                style = self._LASSO_STYLE.get('SetC', default_style)
+            else:
+                style = self._LASSO_STYLE.get('SetB', default_style)
         else:
-            style = self._LASSO_STYLE['SetB']
+            style = default_style
 
-        tick_fs = style['tick_fontsize']
-        label_fs = style['label_fontsize']
-        title_fs = style['title_fontsize']
-        bar_spacing = style['bar_spacing']
-        height_per_bar = style['height_per_bar']
-        left_margin = style['left_margin']
-        bar_height_ratio = style['bar_height_ratio']
+        tick_fs = style.get('tick_fontsize', 10)
+        label_fs = style.get('label_fontsize', 12)
+        title_fs = style.get('title_fontsize', 14)
+        bar_spacing = style.get('bar_spacing', 1.0)
+        height_per_bar = style.get('height_per_bar', 0.3)
+        left_margin = style.get('left_margin', 0.3)
+        bar_height_ratio = style.get('bar_height_ratio', 0.6)
 
-        # 변수 개수에 따라 높이 자동 확장
-        fig_height = max(FIG_HEIGHT, len(sorted_coefs) * height_per_bar)
-        fig_width = max(FIG_WIDTH, fig_height / 0.7)
+        # 변수 개수에 따라 높이 자동 확장 (NameError 방지)
+        base_fig_height = getattr(self, 'FIG_HEIGHT', 8)
+        base_fig_width = getattr(self, 'FIG_WIDTH', 10)
+        fig_height = max(base_fig_height, len(sorted_coefs) * height_per_bar)
+        fig_width = max(base_fig_width, fig_height / 0.7)
+        if fixed_figsize:  # [REVISION]
+            fig_width, fig_height = fixed_figsize
 
         # 큰 figure에서 고DPI 시 메모리 부족 방지
         max_pixels = 8000
@@ -813,64 +815,51 @@ class Visualizer:
 
         fig, ax = plt.subplots(figsize=(fig_width, fig_height))
         
-        colors = ['#FF6B6B' if x > 0 else '#4ECDC4' for x in sorted_coefs]
+        # [REVISION] LASSO 색: SHAP과 통일. label 1 = normal이므로 계수 < 0 = sarcopenia 쪽(빨강), > 0 = normal 쪽(파랑)
+        colors = ['#4A90D9' if x > 0 else '#FF6B6B' for x in sorted_coefs]
         y_positions = np.arange(len(sorted_coefs)) * bar_spacing
         bar_height = bar_spacing * bar_height_ratio
 
         ax.barh(y_positions, sorted_coefs, height=bar_height, color=colors)
 
-        # y축: 표시용 학명은 명시적으로 설정 (tight_layout 직후 tick Text가 비어
-        # apply_italic_to_microbiome가 건너뛰는 경우를 피함)
-        display_y = [self.format_plot_feature_label(str(n)) for n in sorted_names]
+        # y축: 표시용 학명은 명시적으로 설정 (안전성 강화)
+        if hasattr(self, 'format_plot_feature_label'):
+            display_y = [self.format_plot_feature_label(str(n)) for n in sorted_names]
+        else:
+            display_y = [str(n) for n in sorted_names]
+            
         ax.set_yticks(y_positions)
         ax.set_yticklabels(display_y, fontsize=tick_fs)
         ax.tick_params(axis='y', labelsize=tick_fs, length=6, width=1.5, direction='out', labelcolor='black')
 
         # x축 설정
         ax.tick_params(axis='x', labelsize=tick_fs, width=2.0, length=7)
-
-        # x = 0 기준선 추가
         ax.axvline(x=0, color='black', linestyle='--', linewidth=1.5)
 
-        ax = plt.gca()
+        ax.grid(True, axis='y', linestyle='--', linewidth=0.8, color='lightgray', alpha=0.8)
+        ax.grid(False, axis='x')
 
-        ax.grid(
-            True,
-            axis='y',          # only horizontal gridlines
-            linestyle='--',
-            linewidth=0.8,
-            color='lightgray',
-            alpha=0.8
-        )
-
-        ax.grid(False, axis='x')  # keep vertical grids off
-
-        # 제목 및 축 레이블
-        title = "LASSO-Selected Features by"
-        if filename_suffix:
-            if "SETA" in suffix_upper or "SET_A" in suffix_upper or "CLINICAL" in suffix_upper:
-                title = f"{title} Set A {title_suffix}"
-            elif "SETB" in suffix_upper or "SET_B" in suffix_upper or "MICROBIOME" in suffix_upper:
-                title = f"{title} Set B {title_suffix}"
-            elif "SETC" in suffix_upper or "SET_C" in suffix_upper or "INTEGRATED" in suffix_upper:
-                title = f"{title} Set C {title_suffix}"
-            else:
-                title = f"{title} ({filename_suffix}) {title_suffix}"
-        else:
-            title = f"{title} {title_suffix}"
-
+        # 제목 및 축 레이블 (통합 파이프라인 대응)
+        title = "LASSO-Selected Features"
+        if "Stable" in suffix_upper:
+            title = "Stable LASSO Consensus Features (500-Fold)"
+            
         ax.set_title(title, fontsize=title_fs, fontweight='bold', pad=20)
         ax.title.set_visible(False)
-        ax.set_xlabel("Coefficient Value (Standardized)", fontsize=label_fs, labelpad=15)
+        ax.set_xlabel("Mean Coefficient Value (Standardized)", fontsize=label_fs, labelpad=15)
 
-        plt.subplots_adjust(left=left_margin)
-        plt.tight_layout()
+        if fixed_figsize and fixed_margins_in:  # [REVISION] 여백 고정 (tight_layout 대신)
+            ml, mr, mb, mt = fixed_margins_in
+            fig.subplots_adjust(left=ml / fig_width, right=1 - mr / fig_width, bottom=mb / fig_height, top=1 - mt / fig_height)
+        else:
+            plt.subplots_adjust(left=left_margin)
+            plt.tight_layout()
         ax.margins(y=0.02)
 
-        # tight_layout 이후 tick 라벨이 바뀌는 경우 대비: 표시명·이탤릭 재적용
-        for tick_lbl, raw in zip(ax.get_yticklabels(), sorted_names):
-            tick_lbl.set_text(self.format_plot_feature_label(str(raw)))
-            tick_lbl.set_fontstyle("italic" if self._is_microbiome_label(str(raw)) else "normal")
+        # 이탤릭 재적용
+        if hasattr(self, '_is_microbiome_label'):
+            for tick_lbl, raw in zip(ax.get_yticklabels(), sorted_names):
+                tick_lbl.set_fontstyle("italic" if self._is_microbiome_label(str(raw)) else "normal")
 
         # spines 설정
         ax.spines['top'].set_visible(False)
@@ -883,24 +872,35 @@ class Visualizer:
         # 파일명 저장
         name_template = "Figure1_LASSO_Features"
         base_name = f"{name_template}_{filename_suffix}.png" if filename_suffix else f"{name_template}.png"
-        filename = self._get_filename(base_name)
-        self._save_figure(save_path, filename, dpi=dpi_capped)
-        plt.close()
+        
+        if hasattr(self, '_get_filename'):
+            filename = self._get_filename(base_name)
+        else:
+            filename = base_name
 
+        if hasattr(self, '_save_figure'):
+            if fixed_figsize and fixed_margins_in:  # [REVISION] 크기 그대로 저장
+                self._save_figure(save_path, filename, dpi=dpi_capped, fixed_size=True,
+                                  fig_width=fig_width, fig_height=fig_height)
+            else:
+                self._save_figure(save_path, filename, dpi=dpi_capped)
+        else:
+            fig.savefig(os.path.join(save_path, filename), dpi=dpi_capped, bbox_inches='tight')
+            
+        plt.close()
         print(f"  [Output] LASSO 그래프 저장 완료: {filename} (PNG + SVG)")
 
     def plot_lasso_coefficient_value(self, model_a=None, feature_names_a=None, model_b=None, feature_names_b=None, model_c=None, feature_names_c=None, top_n=None):
         """
-        Set A, Set B, Set C LASSO 계수 시각화 (Figure1_LASSO_Features_SetA/B/C.png).
-        main.py의 Set A/B/C 시각화 호출을 여기로 모아서 처리.
-        top_n=None이면 LASSO 선택된 모든 변수 표시.
+        Set A, Set B, Set C LASSO 계수 시각화.
+        main.py의 단일 CV 모델 호출 및 500-fold 병합 시각화 스크립트 대응.
         """
         if model_a is not None and feature_names_a is not None:
-            self.plot_lasso_coefs(model_a, feature_names_a, top_n=top_n, filename_suffix="SetA")
+            self.plot_lasso_coefs(lasso_model=model_a, feature_names=feature_names_a, top_n=top_n, filename_suffix="SetA")
         if model_b is not None and feature_names_b is not None:
-            self.plot_lasso_coefs(model_b, feature_names_b, top_n=top_n, filename_suffix="SetB")
+            self.plot_lasso_coefs(lasso_model=model_b, feature_names=feature_names_b, top_n=top_n, filename_suffix="SetB")
         if model_c is not None and feature_names_c is not None:
-            self.plot_lasso_coefs(model_c, feature_names_c, top_n=top_n, filename_suffix="SetC")
+            self.plot_lasso_coefs(lasso_model=model_c, feature_names=feature_names_c, top_n=top_n, filename_suffix="SetC")
 
     # --- [Step 3] ROC Curve (Figure 2) ---
     def plot_roc_curves(self, best_models_predictions, y_true, best_auc_per_set=None, best_models_names=None,
@@ -918,17 +918,17 @@ class Visualizer:
         def _set_color(set_name):
             set_name_upper = str(set_name).upper()
             if 'SET A' in set_name_upper or 'SET_A' in set_name_upper or 'CLINICAL' in set_name_upper:
-                return '#0392cf'
+                return '#6BAED6'
             elif 'SET B' in set_name_upper or 'SET_B' in set_name_upper or 'MICROBIOME' in set_name_upper:
-                return '#7bc043'
+                return '#74C476'
             elif 'SET C' in set_name_upper or 'SET_C' in set_name_upper or 'INTEGRATED' in set_name_upper:
-                return '#ee4035'
+                return '#FB6A4A'
             return 'gray'
 
         save_path = self._check_dir("03_ModelPerformance")
         roc_fig_width_in = FIG_ROC_WIDTH_IN
         roc_fig_height_in = FIG_ROC_HEIGHT_IN
-        colors = {'Set_A': '#0392cf', 'Set_B': '#7bc043', 'Set_C': '#ee4035'}
+        colors = {'Set_A': '#6BAED6', 'Set_B': '#74C476', 'Set_C': '#FB6A4A'}
 
         if plot_best:
             fig, ax = plt.subplots(figsize=(roc_fig_width_in, roc_fig_height_in))
@@ -995,7 +995,7 @@ class Visualizer:
                 ax.spines[spine_name].set_linewidth(0.8)
                 ax.spines[spine_name].set_color('black')
 
-            png_filename = self._get_filename(filename if filename else "Figure2_ROC_Curves_antoine_version.png")
+            png_filename = self._get_filename(filename if filename else "Figure2_ROC_Curves.png")
             self._save_figure(
                 save_path,
                 png_filename,
@@ -1081,7 +1081,7 @@ class Visualizer:
                     ax2.spines[spine_name].set_linewidth(0.8)
                     ax2.spines[spine_name].set_color('black')
 
-                png_filename2 = self._get_filename(filename_meanset if filename_meanset else "Figure2_ROC_Curves_MeanBySet_antoine_version.png")
+                png_filename2 = self._get_filename(filename_meanset if filename_meanset else "Figure2_ROC_Curves_MeanBySet.png")
                 self._save_figure(
                     save_path,
                     png_filename2,
@@ -1238,7 +1238,7 @@ class Visualizer:
                         plt.close()
                         print(f"  [Output] Figure 2 (ROC ByModel 5-fold Mean) 저장 완료: {safe_set}")
                 except Exception as e:
-                    print(f"  [WARN] 모델별 5-fold mean ROC 생성 실패: {e}")
+                    print(f"  ⚠️ 모델별 5-fold mean ROC 생성 실패: {e}")
 
     def plot_roc_curves_from_excel(self, excel_path, roc_data_dir=None, sheet_name=0, 
                                     filename_bestmodel=None, filename_meanset=None):
@@ -1253,20 +1253,20 @@ class Visualizer:
             filename_meanset: 2번 ROC 파일명 (None이면 기본값)
         """
         if not os.path.isfile(excel_path):
-            print(f"  [WARN] ROC 엑셀 파일 없음: {excel_path}")
+            print(f"  ⚠️ ROC 엑셀 파일 없음: {excel_path}")
             return
         
         try:
             df = pd.read_excel(excel_path, sheet_name=sheet_name)
             print(f"  [ROC] 엑셀 로드 완료: {os.path.basename(excel_path)}")
         except Exception as e:
-            print(f"  [WARN] ROC 엑셀 읽기 실패: {e}")
+            print(f"  ⚠️ ROC 엑셀 읽기 실패: {e}")
             return
         
         # 1번 ROC: Best model ROC (엑셀의 FPR, TPR 직접 사용)
         required_cols = {'Set', 'Model', 'FPR', 'TPR', 'AUC'}
         if not required_cols.issubset(df.columns):
-            print(f"  [WARN] 필수 컬럼 누락: {required_cols - set(df.columns)}")
+            print(f"  ⚠️ 필수 컬럼 누락: {required_cols - set(df.columns)}")
             return
         
         # Set별로 그룹화
@@ -1279,7 +1279,7 @@ class Visualizer:
         ax.yaxis.get_label().set_clip_on(False)
         ax.xaxis.get_label().set_clip_on(False)
         
-        colors = {'Set_A (Clinical)': '#0392cf', 'Set_B (Microbiome)': '#7bc043', 'Set_C (Integrated)': '#ee4035'}
+        colors = {'Set_A (Clinical)': '#6BAED6', 'Set_B (Microbiome)': '#74C476', 'Set_C (Integrated)': '#FB6A4A'}
         
         for set_name in df['Set'].unique():
             set_df = df[df['Set'] == set_name]
@@ -1344,13 +1344,13 @@ class Visualizer:
         self._save_figure(save_path, png_filename, dpi=UNIFIED_DPI, fixed_size=True,
                          fig_width=roc_fig_width_in, fig_height=roc_fig_height_in, bbox_tight=True)
         plt.close()
-        print(f"  [OK] [1번 ROC] Best Model ROC 생성 완료: {png_filename}")
+        print(f"  ✅ [1번 ROC] Best Model ROC 생성 완료: {png_filename}")
         
         # 2번 ROC: Set별 평균 ROC (.npy 파일 사용)
         if roc_data_dir and os.path.isdir(roc_data_dir):
             y_true_path = os.path.join(roc_data_dir, 'y_true.npy')
             if not os.path.isfile(y_true_path):
-                print("  [WARN] [2번 ROC] y_true.npy 없음, 건너뜀")
+                print("  ⚠️ [2번 ROC] y_true.npy 없음, 건너뜀")
                 return
             
             y_true = np.load(y_true_path)
@@ -1368,7 +1368,7 @@ class Visualizer:
                         predictions_all_models_by_set[set_name] = [arr[i] for i in range(arr.shape[0])]
             
             if not predictions_all_models_by_set:
-                print("  [WARN] [2번 ROC] proba_Set_*_all.npy 파일 없음, 건너뜀")
+                print("  ⚠️ [2번 ROC] proba_Set_*_all.npy 파일 없음, 건너뜀")
                 return
             
             # 2번 ROC 그리기
@@ -1441,7 +1441,7 @@ class Visualizer:
             self._save_figure(save_path, png_filename2, dpi=UNIFIED_DPI, fixed_size=True,
                              fig_width=roc_fig_width_in, fig_height=roc_fig_height_in, bbox_tight=True)
             plt.close()
-            print(f"  [OK] [2번 ROC] Set별 평균 ROC 생성 완료: {png_filename2}")
+            print(f"  ✅ [2번 ROC] Set별 평균 ROC 생성 완료: {png_filename2}")
 
     def plot_roc_curves_from_dir(self, roc_data_dir, best_models_names=None):
         """
@@ -1533,7 +1533,7 @@ class Visualizer:
                 plt.close(fig)
                 print(f"  [Output] Confusion Matrix 저장: {out_png}")
             except Exception as e:
-                print(f"  [WARN] Confusion Matrix 생성 실패 ({model_name}): {e}")
+                print(f"  ⚠️ Confusion Matrix 생성 실패 ({model_name}): {e}")
                 if "fig" in locals():
                     plt.close(fig)
 
@@ -1554,12 +1554,12 @@ class Visualizer:
                     "y_prob_class1": df["y_prob_class1"].values if "y_prob_class1" in df.columns else None,
                 }
             if not predictions_data:
-                print("  [WARN] No prediction sheets found in Excel.")
+                print("  ⚠️ No prediction sheets found in Excel.")
                 return
             y_test = next(iter(predictions_data.values()))["y_test"]
             self.plot_confusion_matrices(predictions_data, y_test, model_names, use_smote=use_smote)
         except Exception as e:
-            print(f"  [WARN] Confusion Matrix Excel 로드 실패: {e}")
+            print(f"  ⚠️ Confusion Matrix Excel 로드 실패: {e}")
 
     def plot_shap_summary_from_excel(self, excel_path, model_name, use_smote=False, filename=None):
         """
@@ -1628,7 +1628,7 @@ class Visualizer:
             plt.close()
             print(f"  [Output] SHAP Summary 저장: {out_png}")
         except Exception as e:
-            print(f"  [WARN] SHAP summary from Excel failed: {e}")
+            print(f"  ⚠️ SHAP summary from Excel failed: {e}")
             plt.close()
 
     def plot_mean_confusion_matrix_from_excel(
@@ -1686,7 +1686,7 @@ class Visualizer:
                 plt.close(fig)
                 print(f"  [Output] Mean Confusion Matrix 저장: {out_png}")
         except Exception as e:
-            print(f"  [WARN] Mean Confusion Matrix 생성 실패: {e}")
+            print(f"  ⚠️ Mean Confusion Matrix 생성 실패: {e}")
             if "fig" in locals():
                 plt.close(fig)
 
@@ -1739,7 +1739,7 @@ class Visualizer:
                 dca_df.round(6).to_excel(save_excel_path, index=False)
                 print(f"  [Output] DCA 엑셀 저장: {save_excel_path}")
             except Exception as e:
-                print(f"  [WARN] DCA 엑셀 저장 실패: {e}")
+                print(f"  ⚠️ DCA 엑셀 저장 실패: {e}")
         self._draw_dca_plot(dca_df)
 
     def _draw_dca_plot(self, df, col_set='Set', col_thresh='Threshold', col_nb='Net_Benefit', filename=None):
@@ -1758,11 +1758,11 @@ class Visualizer:
             if 'TREAT NONE' in set_name_upper:
                 return 'black'
             if 'SET A' in set_name_upper or 'SET_A' in set_name_upper or 'CLINICAL' in set_name_upper:
-                return '#0392cf'
+                return '#6BAED6'
             if 'SET B' in set_name_upper or 'SET_B' in set_name_upper or 'MICROBIOME' in set_name_upper:
-                return '#7bc043'
+                return '#74C476'
             if 'SET C' in set_name_upper or 'SET_C' in set_name_upper or 'INTEGRATED' in set_name_upper:
-                return '#ee4035'
+                return '#FB6A4A'
             return 'gray'
 
         def _ls(set_name):
@@ -1786,6 +1786,7 @@ class Visualizer:
 
         ax.set_xlim([0, 0.9])
         ax.set_ylim([-0.3, 0.5])
+        ax.set_yticks([-0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5])  # [REVISION] -0.3 라벨 제외
         ax.set_xlabel('Threshold Probability', fontsize=10, labelpad=3)
         ax.set_ylabel('Net Benefit', fontsize=10, labelpad=3)
         ax.tick_params(axis='x', labelsize=10)
@@ -1821,7 +1822,7 @@ class Visualizer:
             print(f"  [DCA] 데이터 shape: {df.shape}")
             print(f"  [DCA] 컬럼: {list(df.columns)}")
         except Exception as e:
-            print(f"  [WARN] [DCA] 엑셀 읽기 실패: {excel_path} — {e}")
+            print(f"  ⚠️ [DCA] 엑셀 읽기 실패: {excel_path} — {e}")
             return
         
         # Wide format 감지: Set, Set.1, Set.2 등 중복 컬럼명
@@ -1857,7 +1858,7 @@ class Visualizer:
                 df = pd.concat(dfs, ignore_index=True)
                 print(f"  [DCA] 변환 후 shape: {df.shape}, {len(col_groups)}개 Set 그룹 발견")
             else:
-                print(f"  [WARN] [DCA] Wide format이지만 컬럼 패턴을 인식할 수 없습니다.")
+                print(f"  ⚠️ [DCA] Wide format이지만 컬럼 패턴을 인식할 수 없습니다.")
                 return
             
             col_set, col_thresh, col_nb = 'Set', 'Threshold', 'Net_Benefit'
@@ -1893,7 +1894,7 @@ class Visualizer:
                 else:
                     col_thresh = col_nb = None
             if col_thresh is None or col_nb is None:
-                print("  [WARN] [DCA] 엑셀에 Set, Threshold, Net Benefit 열을 찾을 수 없습니다. 열명을 확인하세요.")
+                print("  ⚠️ [DCA] 엑셀에 Set, Threshold, Net Benefit 열을 찾을 수 없습니다. 열명을 확인하세요.")
                 return
             
             print(f"  [DCA] 인식된 컬럼: Set='{col_set}', Threshold='{col_thresh}', Net_Benefit='{col_nb}'")
@@ -1915,107 +1916,262 @@ class Visualizer:
 
     def plot_performance_boxplots(self, fold_results_df, filename=None):
         """
-        [Output] 모델별 성능 분포 Box Plot + Dot Plot (Figure 2 스타일)
-        fold_results_df: ['Set', 'Model', 'AUROC'] (raw scores)
-        filename: 출력 파일명(예: "My_Boxplot.png"). None이면 기본값 사용.
+        [Output] 모델별 성능 분포 Box Plot + Dot Plot (Figure 3A 스타일)
+        Models on the x-axis, grouped by Set (hue).
+        fold_results_df: ['Set', 'Model', 'AUROC' or 'Test_AUC']
         """
         save_path = self._check_dir("03_ModelPerformance")
-        # boxplot 전용 캔버스 크기 (다른 그래프 상수와 독립적으로 조절)
-        box_fig_width_in = 15 / 2.54
-        box_fig_height_in = 10 / 2.54
+        
+        # 화면에서 바로 크게 보이도록 캔버스·글자·선·점을 함께 키운다.
+        box_fig_width_in = 20
+        box_fig_height_in = 11
         fig, ax = plt.subplots(figsize=(box_fig_width_in, box_fig_height_in))
         
-        # Set 이름 통일 (_format_set_name이 Set A(Clinical) 등 반환)
         fold_df_copy = fold_results_df.copy()
-        fold_df_copy['Set'] = fold_df_copy['Set'].apply(self._format_set_name)
+        
+        # 1. Map the new Excel column 'Test_AUC' to 'AUROC' dynamically
+        if 'Test_AUC' in fold_df_copy.columns:
+            fold_df_copy.rename(columns={'Test_AUC': 'AUROC'}, inplace=True)
+            
+        if 'AUROC' not in fold_df_copy.columns:
+            print("   [plot_performance_boxplots] Error: 'AUROC' column missing from data.")
+            plt.close(fig)
+            return
+
+        # 2. Format Set names
+        if hasattr(self, '_format_set_name'):
+            try:
+                fold_df_copy['Set'] = fold_df_copy['Set'].apply(self._format_set_name)
+            except Exception:
+                pass
+                
         fold_df_copy['Set'] = fold_df_copy['Set'].replace({
-            'Set A': 'Set A',
-            'Set B': 'Set B',
-            'Set C': 'Set C',
+            'Set_A (Clinical)': 'Set A',
+            'Set_B (Microbiome)': 'Set B',
+            'Set_C (Integrated)': 'Set C',
+            'Set_A': 'Set A', 'Set_B': 'Set B', 'Set_C': 'Set C',
+            'Set A': 'Set A', 'Set B': 'Set B', 'Set C': 'Set C',
         })
-        # Set별 x 위치: 0, 2, 4. 실제로 그릴 AUROC가 있는 Set만 축에 표시 (빈 Set C 등 축 불일치 방지)
+        
+        # 3. Define Valid Sets for the Legend (Hue)
         set_order_full = ['Set A', 'Set B', 'Set C']
-        set_order = [
+        valid_sets = [
             s for s in set_order_full
             if s in fold_df_copy['Set'].values
             and fold_df_copy.loc[fold_df_copy['Set'] == s, 'AUROC'].notna().any()
         ]
-        set_to_pos = {s: i * 2 for i, s in enumerate(set_order)}  # 0, 2, 4 (간격=2)
-        fold_df_copy['Set_pos'] = fold_df_copy['Set'].map(set_to_pos)
-        fold_df_copy = fold_df_copy.dropna(subset=['Set_pos'])
         
-        # 1. 박스플롯: x를 숫자 위치(0,2,4)로 그리면 축과 맞음. seaborn 0.13+는 native_scale=True 사용.
-        positions = sorted(set_to_pos.values())
-        if not positions:
+        # 4. Define Models for the X-Axis
+        model_order = sorted(fold_df_copy['Model'].dropna().unique().tolist())
+        model_to_pos = {m: i * 3 for i, m in enumerate(model_order)}
+        fold_df_copy['Model_pos'] = fold_df_copy['Model'].map(model_to_pos)
+        
+        # Drop NaNs to prevent plotting errors
+        fold_df_copy = fold_df_copy.dropna(subset=['Model_pos', 'AUROC'])
+        
+        if not model_order:
             plt.close(fig)
-            print("   [plot_performance_boxplots] 유효한 AUROC가 없어 박스플롯을 건너뜁니다.")
+            print("   [plot_performance_boxplots] No valid AUROC data to plot.")
             return
+
+        # 5. Draw the Boxplot
+        # Use a distinctive color palette for Sets
+        set_palette = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
+            
         try:
-            sns.boxplot(data=fold_df_copy, x='Set_pos', y='AUROC', hue='Model', ax=ax,
-                       palette='Set3', showfliers=False, width=0.6,
-                       boxprops=dict(edgecolor='#444444', linewidth=0.8),
-                       medianprops=dict(color='#444444', linewidth=1.2),
+            # For newer Seaborn versions (0.13+)
+            sns.boxplot(data=fold_df_copy, x='Model_pos', y='AUROC', hue='Set', hue_order=valid_sets, ax=ax,
+                       palette=set_palette, showfliers=False, width=0.92, gap=0.06,
+                       boxprops=dict(edgecolor='#222222', linewidth=2.8),
+                       medianprops=dict(color='#222222', linewidth=3.2),
+                       whiskerprops=dict(linewidth=2.4),
+                       capprops=dict(linewidth=2.4),
                        native_scale=True)
+            positions = sorted(model_to_pos.values())
             ax.set_xticks(positions)
-            ax.set_xticklabels([k for k, v in sorted(set_to_pos.items(), key=lambda t: t[1])])
-            ax.set_xlim(min(positions) - 0.8, max(positions) + 0.8)
+            ax.set_xticklabels([k for k, v in sorted(model_to_pos.items(), key=lambda t: t[1])], rotation=15)
+            ax.set_xlim(min(positions) - 2.0, max(positions) + 2.0)
+            point_palette = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
+            # 같은 AUROC는 한 점에 겹치므로, 박스 너비 안에 가로로 펼친다.
+            native_width = float(np.min(np.diff(positions))) if len(positions) > 1 else 1.0
+            group_width = 0.92 * native_width
+            n_hue = max(len(valid_sets), 1)
+            each_width = group_width / n_hue
+            hue_offsets = np.linspace(0, group_width - each_width, n_hue)
+            hue_offsets = hue_offsets - hue_offsets.mean()
+            inner = each_width * (1 - 0.06) * 0.82
+            for hue_i, set_name in enumerate(valid_sets):
+                sub = fold_df_copy[fold_df_copy['Set'] == set_name]
+                for model, g in sub.groupby('Model', sort=False):
+                    center = model_to_pos[model] + hue_offsets[hue_i]
+                    ys = np.sort(g['AUROC'].to_numpy())
+                    n = len(ys)
+                    xs = np.array([center]) if n <= 1 else np.linspace(center - inner / 2, center + inner / 2, n)
+                    ax.scatter(
+                        xs, ys, s=160, color=point_palette.get(set_name, '#333333'),
+                        edgecolors='white', linewidths=0.8, zorder=4, clip_on=False,
+                    )
         except TypeError:
-            # seaborn < 0.13: numeric x가 0,1,2로 그려져 축 어긋남 → 범주형 x='Set'으로 그려 축 일치 (그룹 간격 없음)
-            sns.boxplot(data=fold_df_copy, x='Set', y='AUROC', hue='Model', ax=ax,
-                       order=set_order, palette='Set3', showfliers=False, width=0.8,
+            # Fallback for Seaborn < 0.13
+            sns.boxplot(data=fold_df_copy, x='Model', y='AUROC', hue='Set', hue_order=valid_sets, ax=ax,
+                       order=model_order, palette=set_palette, showfliers=False, width=0.5,
                        boxprops=dict(edgecolor='#444444', linewidth=0.8),
                        medianprops=dict(color='#444444', linewidth=1.2))
-            ax.set_xticks(range(len(set_order)))
-            ax.set_xticklabels(set_order)
-            ax.set_xlim(-0.5, len(set_order) - 0.5)
+            ax.set_xticks(range(len(model_order)))
+            ax.set_xticklabels(model_order, rotation=15)
+            ax.set_xlim(-0.5, len(model_order) - 0.5)
         
-        # 2. 범례: 제목(y=0.92) 아래에 배치해 겹침 방지, 오른쪽 여백(0.72~1.0)에 수납
+        # 6. Legend adjustments (Grouped by Set)
         handles, labels = ax.get_legend_handles_labels()
-        n_models = len(fold_df_copy['Model'].unique())
-        leg = ax.legend(handles[:n_models], labels[:n_models], title=None,
+        n_sets = len(valid_sets)
+        leg = ax.legend(handles[:n_sets], labels[:n_sets], title="Feature Set",
                         bbox_to_anchor=(0.99, 0.82), loc='upper right', bbox_transform=fig.transFigure,
-                        frameon=True, borderaxespad=0., fontsize=7, handlelength=0.7, handletextpad=0.3,
+                        frameon=True, borderaxespad=0., fontsize=28, handlelength=2.2, handletextpad=0.7,
                         ncol=1)
-        # 눈금 숫자 크기
-        ax.tick_params(axis='x', labelsize=8)
-        ax.tick_params(axis='y', labelsize=9)
-        # 제목: 상단 여백 확보 후 제목 영역에 배치 (상단 잘림 방지)
-        fig.suptitle("Cross-Validated AUROC Distribution by Model and Set", fontsize=12, fontweight=TITLE_FONTWEIGHT, x=0.5, y=0.93, ha='center')
-        ax.set_xlabel("", fontsize=10)
-        ax.set_ylabel("AUROC", fontsize=11, labelpad=12)
-        ax.yaxis.get_label().set_clip_on(False)  # Y축 라벨 잘림 방지
-        # 3. Y축 0부터 시작 + 가로 그리드 (논문용)
-        ax.set_ylim(0.3, 1.0)
-        ax.set_yticks([0.4, 0.6, 0.8, 1.0])
+        leg.get_title().set_fontsize(30)
+        
+        # 7. Axes and Text styling
+        ax.tick_params(axis='x', labelsize=26)
+        ax.tick_params(axis='y', labelsize=26)
+        
+        title_fw = getattr(self, 'TITLE_FONTWEIGHT', 'bold')
+        fig.suptitle("Cross-Validated AUROC Distribution by Model", fontsize=34, fontweight=title_fw, x=0.40, y=0.98, ha='center')
+        ax.set_xlabel("", fontsize=22)
+        ax.set_ylabel("AUROC", fontsize=30, labelpad=16)
+        ax.yaxis.get_label().set_clip_on(False)
+        
+        # 0과 1에 붙은 박스·점이 축 테두리에 잘리지 않도록 여백을 둔다.
+        ax.set_ylim(-0.06, 1.06)
+        ax.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
         ax.grid(False, axis='y')
         ax.set_axisbelow(True)
         ax.grid(False, axis='x')
-        # 4. 축·스파인: 상단/우측 제거, 좌/하단 검정
+        
+        # Spines
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.spines['left'].set_visible(True)
         ax.spines['bottom'].set_visible(True)
         ax.spines['left'].set_color('black')
         ax.spines['bottom'].set_color('black')
+        
         for spine_name in ('left', 'bottom'):
-            ax.spines[spine_name].set_linewidth(0.8)
-        # 박스플롯: 상단(제목)·좌측(Y축 라벨)·우측(범례 전용) 여백 확보. axes는 0.72에서 끊어 범례 공간 확보
-        fig.subplots_adjust(top=0.88, left=0.16, right=0.72, bottom=SUBPLOTS_BOTTOM)
-        ax.set_position([0.16, AXES_BOTTOM, 0.58, 0.62])  # width 0.58 → 그래프 가로 확대 (범례 공간 0.72~1.0 유지)
+            ax.spines[spine_name].set_linewidth(2.2)
+            
+        # Adjust margins
+        subplots_bottom = getattr(self, 'SUBPLOTS_BOTTOM', 0.20)
+        axes_bottom = getattr(self, 'AXES_BOTTOM', 0.20)
+        
+        fig.subplots_adjust(top=0.90, left=0.10, right=0.78, bottom=subplots_bottom)
+        ax.set_position([0.10, 0.16, 0.68, 0.74]) 
 
-        png_name = self._get_filename(filename if filename else "Figure2_Performance_Boxplot.png")
-        self._save_figure(
-            save_path,
-            png_name,
-            dpi=UNIFIED_DPI,
-            fixed_size=True,
-            fig_width=box_fig_width_in,
-            fig_height=box_fig_height_in,
-            bbox_tight=True,
-            bbox_extra_artists=[leg],
+        # 9. Save (Pathlib & Byte Stream Fix for Windows Errno 22)
+        base_name = filename if filename else "Figure3A_Performance_Boxplot.png"
+        png_name = self._get_filename(base_name) if hasattr(self, '_get_filename') else base_name
+        png_name = "".join(c for c in png_name if c not in '<>:"/\\|?*\n\r').strip()
+        
+        # Resolve path safely and ensure the directory exists
+        safe_dir = Path(save_path).resolve()
+        safe_dir.mkdir(parents=True, exist_ok=True)
+        final_path = safe_dir / png_name
+        
+        dpi_val = 200
+        
+        # Pass an open file object to savefig to bypass PIL string-parsing errors
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=dpi_val, bbox_extra_artists=[leg], bbox_inches='tight')
+            
+        plt.close(fig)
+        print(f"  [Output] 성능 분포 박스 플롯 저장 완료: {final_path.name}")
+
+    def plot_pooled_auroc_bars(self, metrics_df, filename="Figure3A_Performance_Boxplot.png"):
+        """Final_Model_Metrics_Average.xlsx의 모델×Set AUROC 막대그래프."""
+        save_path = self._check_dir("03_ModelPerformance")
+        df = metrics_df.copy()
+        if 'AUROC' not in df.columns or 'Model' not in df.columns or 'Set' not in df.columns:
+            print("   [plot_pooled_auroc_bars] Error: Set, Model, AUROC columns are required.")
+            return
+
+        if hasattr(self, '_format_set_name'):
+            df['Set'] = df['Set'].apply(self._format_set_name)
+        df['Set'] = df['Set'].replace({
+            'Set_A (Clinical)': 'Set A', 'Set_B (Microbiome)': 'Set B', 'Set_C (Integrated)': 'Set C',
+            'Set_A': 'Set A', 'Set_B': 'Set B', 'Set_C': 'Set C',
+        })
+        df['AUROC'] = pd.to_numeric(df['AUROC'], errors='coerce')
+        df = df.dropna(subset=['Set', 'Model', 'AUROC'])
+
+        set_order = [s for s in ['Set A', 'Set B', 'Set C'] if s in set(df['Set'])]
+        model_order = sorted(df['Model'].unique().tolist())
+        if not set_order or not model_order:
+            print("   [plot_pooled_auroc_bars] No AUROC rows to plot.")
+            return
+
+        sem_col = 'Fold_AUROC_SEM'
+        has_sem = sem_col in df.columns
+        if has_sem:
+            df[sem_col] = pd.to_numeric(df[sem_col], errors='coerce')
+        # LOPOCV 결과에만 존재하는 열. 있으면 SEM 대신 부트스트랩 95% CI를 그린다.
+        ci_lo_col, ci_hi_col = 'AUROC_CI_Lower', 'AUROC_CI_Upper'
+        has_ci = ci_lo_col in df.columns and ci_hi_col in df.columns
+        if has_ci:
+            df[ci_lo_col] = pd.to_numeric(df[ci_lo_col], errors='coerce')
+            df[ci_hi_col] = pd.to_numeric(df[ci_hi_col], errors='coerce')
+            has_ci = df[[ci_lo_col, ci_hi_col]].notna().any().all()
+
+        set_palette = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
+        fig, ax = plt.subplots(figsize=(18, 8.5))
+        sns.barplot(
+            data=df, x='Model', y='AUROC', hue='Set',
+            order=model_order, hue_order=set_order, palette=set_palette,
+            ax=ax, edgecolor='#222222', linewidth=1.0, errorbar=None,
         )
-        plt.close()
-        print(f"  [Output] 성능 분포 박스 플롯 저장 완료 (PNG + SVG)")
+        lookup = df.set_index(['Set', 'Model'])
+        for set_name, container in zip(set_order, ax.containers):
+            for model_name, bar in zip(model_order, container):
+                if (set_name, model_name) not in lookup.index:
+                    continue
+                row = lookup.loc[(set_name, model_name)]
+                auc = float(row['AUROC'])
+                sem = float(row[sem_col]) if has_sem and pd.notna(row[sem_col]) else None
+                x = bar.get_x() + bar.get_width() / 2
+                if has_ci and pd.notna(row[ci_lo_col]) and pd.notna(row[ci_hi_col]):
+                    lo, hi = float(row[ci_lo_col]), float(row[ci_hi_col])
+                    yerr = [[max(auc - lo, 0)], [max(hi - auc, 0)]]
+                    ax.errorbar(x, auc, yerr=yerr, fmt='none', ecolor='#222222', elinewidth=1.2, capsize=4, zorder=3)
+                elif sem is not None:
+                    ax.errorbar(x, auc, yerr=sem, fmt='none', ecolor='#222222', elinewidth=1.2, capsize=4, zorder=3)
+                # [REVISION] Figure 3A: 막대 위 AUROC 숫자 레이블 제거
+
+        ax.set_ylim(0, 1.0)
+        ax.set_ylabel('AUROC', fontsize=16)
+        ax.set_xlabel('')
+        ax.tick_params(axis='x', labelsize=13, rotation=0)
+        ax.tick_params(axis='y', labelsize=13)
+        ax.grid(False)
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        leg = ax.legend(title='Feature Set', frameon=True, fontsize=13, title_fontsize=14,
+                        loc='center left', bbox_to_anchor=(1.01, 0.5), borderaxespad=0)
+        if has_ci:
+            title = 'Pooled AUROC by Model (error bar: participant-level bootstrap 95% CI)'
+        elif has_sem:
+            title = 'Pooled AUROC by Model (error bar: ± fold SEM)'
+        else:
+            title = 'Pooled AUROC by Model'
+        fig.suptitle(title, fontsize=18, fontweight='bold')
+        fig.tight_layout()
+
+        base_name = filename if filename else "Figure3A_Performance_Boxplot.png"
+        png_name = self._get_filename(base_name) if hasattr(self, '_get_filename') else base_name
+        png_name = "".join(c for c in png_name if c not in '<>:"/\\|?*\n\r').strip()
+        safe_dir = Path(save_path).resolve()
+        safe_dir.mkdir(parents=True, exist_ok=True)
+        final_path = safe_dir / png_name
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=200, bbox_extra_artists=[leg], bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] pooled AUROC bar chart saved: {final_path.name}")
 
     def plot_slope_chart(self, results_df, p_value_df=None, col_left='Mean_AUC_A', col_right='Mean_AUC_C',
                          left_label='Set A', right_label='Set C', title=None, filename_suffix=''):
@@ -2112,8 +2268,10 @@ class Visualizer:
             # -----------------------------------------------------------------
             # Plot the lines and add significance stars directly to the legend
             # -----------------------------------------------------------------
+            seen_coords = {}
+            dash_cycle = ['--', ':', '-.']
             for idx, model in enumerate(data_sorted.index):
-                y_values = data_sorted.loc[model].values
+                y_values = np.asarray(data_sorted.loc[model].values, dtype=float)
                 x_values = [0, 1]
                 color = model_color_map.get(model, set3_colors[0])
                 
@@ -2123,9 +2281,21 @@ class Visualizer:
                 
                 # Append star to the model name for the legend
                 model_label = f"{model} {star}" if star else model
-                
-                # Plot with the updated label
-                ax.plot(x_values, y_values, marker='o', color=color, linewidth=2, label=model_label)
+
+                # 평균이 같은 모델은 y를 움직이지 않고, 나중에 그린 선만 점선·빈 원으로 겹쳐 보이게 한다.
+                coord_key = tuple(np.round(y_values, 6))
+                overlap_rank = seen_coords.get(coord_key, 0)
+                seen_coords[coord_key] = overlap_rank + 1
+                if overlap_rank == 0:
+                    ax.plot(x_values, y_values, marker='o', color=color, linewidth=2,
+                            linestyle='-', label=model_label, zorder=3)
+                else:
+                    ax.plot(
+                        x_values, y_values, marker='o', color=color, linewidth=2,
+                        linestyle=dash_cycle[(overlap_rank - 1) % len(dash_cycle)],
+                        markerfacecolor='none', markeredgecolor=color, markeredgewidth=1.6,
+                        markersize=9, label=model_label, zorder=3 + overlap_rank,
+                    )
 
             ax.set_xticks([0, 1])
             ax.set_xticklabels([left_label, right_label], fontsize=10, fontweight='bold')
@@ -2176,7 +2346,142 @@ class Visualizer:
             print(f"  [Output] Slope Chart 저장 완료 (PNG + SVG)")
             
         else:
-            print("  [WARN] Slope Chart 생성 실패: Set_A 또는 Set_C 데이터를 찾을 수 없습니다.")
+            print("  ⚠️ Slope Chart 생성 실패: Set_A 또는 Set_C 데이터를 찾을 수 없습니다.")
+
+    def plot_slope_comparisons(self, panels, filename="Figure4_Slope_Chart_Comparisons.png", model_abbrev=None):
+        # [REVISION] model_abbrev={모델: 약어}: 패널 오른쪽 이름은 약어, 범례는 "약어 = 모델"
+        """Set 비교 slope chart 여러 개를 NRI처럼 한 그림에 나란히 그린다.
+        panels: [{'df', 'col_left', 'col_right', 'left_label', 'right_label', 'title'}, ...]
+        """
+        import os
+        save_path = self._check_dir("03_ModelPerformance")
+        panels = [p for p in panels if p.get('df') is not None and not p['df'].empty]
+        if not panels:
+            print("  [Warning] No slope rows to plot.")
+            return
+
+        prepared = []
+        all_models = []
+        y_vals = []
+        for p in panels:
+            df = p['df'].copy()
+            left, right = p['col_left'], p['col_right']
+            df[left] = pd.to_numeric(df[left], errors='coerce')
+            df[right] = pd.to_numeric(df[right], errors='coerce')
+            df = df.dropna(subset=['Model', left, right])
+            if df.empty:
+                continue
+            pmap = {}
+            if 'P-value' in df.columns:
+                for _, row in df.iterrows():
+                    if pd.notna(row['P-value']):
+                        pmap[row['Model']] = float(row['P-value'])
+            prepared.append((p, df, pmap))
+            all_models.extend(df['Model'].tolist())
+            y_vals.extend(df[left].tolist())
+            y_vals.extend(df[right].tolist())
+        if not prepared:
+            print("  [Warning] No slope rows to plot.")
+            return
+
+        y_lo, y_hi = min(y_vals) - 0.05, max(y_vals) + 0.05
+        import matplotlib.colors as mcolors
+        # [REVISION] slope chart style: 흰 배경에서 구분되는 진한 색
+        tab_colors = [mcolors.to_hex(c) for c in sns.color_palette("tab10", 10)]
+        model_color_map = {m: tab_colors[i % len(tab_colors)] for i, m in enumerate(sorted(set(all_models)))}
+
+        def _star(pv):
+            if pv is None or pd.isna(pv):
+                return ""
+            if pv < 0.001:
+                return "***"
+            if pv < 0.01:
+                return "**"
+            if pv < 0.05:
+                return "*"
+            return ""
+
+        # [REVISION] Fig 3B: 가로≈Fig 3A(최종 ~17.5in), 세로는 3A보다 짧게. 패널은 키움
+        fig, axes = plt.subplots(1, len(prepared), figsize=(4.75 * len(prepared), 7.6), sharey=True)  # [REVISION] 세로도 키움 (가로≈3A)
+        axes = np.atleast_1d(axes)
+        tick_step = 0.1
+        tick_start = np.ceil(y_lo / tick_step) * tick_step
+        tick_values = np.round(np.arange(tick_start, y_hi, tick_step), 2)
+        tick_len = 0.03
+        dash_cycle = ['--', ':', '-.']
+
+        for ax, (p, df, pmap) in zip(axes, prepared):
+            left, right = p['col_left'], p['col_right']
+            order = df.sort_values(right)['Model'].tolist()
+            seen = {}
+            label_specs = []  # [REVISION] slope chart style
+            for model in order:
+                row = df.loc[df['Model'] == model].iloc[0]
+                ys = np.array([float(row[left]), float(row[right])])
+                color = model_color_map[model]
+                key = tuple(np.round(ys, 6))
+                rank = seen.get(key, 0)
+                seen[key] = rank + 1
+                style = '-' if rank == 0 else dash_cycle[(rank - 1) % len(dash_cycle)]
+                face = color if rank == 0 else 'none'
+                ax.plot([0, 1], ys, marker='o', color=color, linewidth=2.2, linestyle=style,
+                        markerfacecolor=face, markeredgecolor=color, markeredgewidth=1.4, markersize=8, zorder=3)
+                star = _star(pmap.get(model))
+                shown = (model_abbrev or {}).get(model, model)  # [REVISION] 약어
+                label_specs.append((float(ys[1]), f"{shown} {star}".strip(), color))  # [REVISION] slope chart style
+            # [REVISION] slope chart style: 오른쪽 점보다 오른쪽, 세로로 겹치면 최소 간격으로 밀어 냄
+            label_specs.sort(key=lambda t: t[0])
+            min_gap = 0.028
+            adj_y = [t[0] for t in label_specs]
+            for i in range(1, len(adj_y)):
+                if adj_y[i] < adj_y[i - 1] + min_gap:
+                    adj_y[i] = adj_y[i - 1] + min_gap
+            top = y_hi - 0.012
+            if adj_y and adj_y[-1] > top:
+                adj_y[-1] = top
+                for i in range(len(adj_y) - 2, -1, -1):
+                    if adj_y[i] > adj_y[i + 1] - min_gap:
+                        adj_y[i] = adj_y[i + 1] - min_gap
+            for y_lab, (_, text, color) in zip(adj_y, label_specs):
+                ax.text(1.16, y_lab, text, va='center', ha='left', fontsize=8, color=color, clip_on=False)
+            ax.set_xlim(-0.28, 1.22)
+            ax.set_ylim(y_lo, y_hi)
+            ax.set_xticks([0, 1])
+            ax.set_xticklabels([p['left_label'], p['right_label']], fontsize=11, fontweight='bold')
+            ax.set_title(p.get('title') or f"{p['left_label']} vs {p['right_label']}", fontsize=12, fontweight='bold',
+                         pad=28)  # [REVISION] 제목과 그래프 사이 간격
+            ax.set_yticks([])
+            for spine in ('top', 'right', 'left', 'bottom'):
+                ax.spines[spine].set_visible(False)
+            ax.axvline(0, color='black', linewidth=1.0, zorder=0)
+            ax.axvline(1, color='black', linewidth=1.0, zorder=0)
+            for tv in tick_values:
+                ax.hlines(tv, xmin=-tick_len, xmax=0, color='black', linewidth=1.0, zorder=1)
+                ax.text(-tick_len - 0.02, tv, f"{tv:.1f}", va='center', ha='right', fontsize=8)  # [REVISION] slope chart style: 왼쪽 눈금만
+                ax.hlines(tv, xmin=1, xmax=1 + tick_len, color='black', linewidth=1.0, zorder=1)
+
+        handles = [
+            plt.Line2D([0], [0], color=model_color_map[m], marker='o', linewidth=2,
+                       label=f"{model_abbrev[m]} = {m}" if model_abbrev and model_abbrev.get(m, m) != m else m)  # [REVISION] 약어 설명
+            for m in sorted(model_color_map)
+        ]
+        legend = fig.legend(handles=handles, loc='center left', bbox_to_anchor=(1.0, 0.5), frameon=True, fontsize=8, title='Model', title_fontsize=8)  # [REVISION] slope chart style (범례 글자 9 → 8)
+        # [REVISION] 논문 Figure 3B: 전체 제목 대신 범례 바로 아래에 유의수준 표기
+        fig.tight_layout(w_pad=2.2)  # [REVISION] 가로를 3A에 맞추며 패널 폭 확보
+        # [REVISION] 글자 크기: 범례 기준 위치라 글자를 키워 다시 배치해도 범례 바로 아래에 붙는다
+        from matplotlib.text import Annotation
+        fig.add_artist(Annotation("*p<0.05, **p<0.01, ***p<0.001", xy=(0.5, 0), xycoords=legend,  # [REVISION] 범례 상자 가운데 정렬
+                                           xytext=(0, -14), textcoords='offset points', ha='center', va='top', fontsize=8))
+
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_name = self._get_filename(filename) if hasattr(self, '_get_filename') else filename
+        final_name = "".join(c for c in final_name if c not in '<>:"/\\|?*\n\r').strip()
+        final_path = os.path.join(safe_path, final_name)
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] Slope comparisons saved: {os.path.basename(final_path)}")
 
     def plot_bar_chart(self, results_df, xlabel="", filename=None):
         """
@@ -2257,11 +2562,11 @@ class Visualizer:
             """Set 이름에서 색상 추출 (유연한 매칭)"""
             set_name_upper = str(set_name).upper()
             if 'SET A' in set_name_upper or 'SET_A' in set_name_upper or 'CLINICAL' in set_name_upper:
-                return '#0392cf'  # Set A: 파랑
+                return '#6BAED6'  # Set A: 파랑
             elif 'SET B' in set_name_upper or 'SET_B' in set_name_upper or 'MICROBIOME' in set_name_upper:
-                return '#7bc043'  # Set B: 녹색
+                return '#74C476'  # Set B: 녹색
             elif 'SET C' in set_name_upper or 'SET_C' in set_name_upper or 'INTEGRATED' in set_name_upper:
-                return '#ee4035'  # Set C: 빨강
+                return '#FB6A4A'  # Set C: 빨강
             return None
 
         # Set 이름 통일
@@ -2460,7 +2765,7 @@ class Visualizer:
             filename: 출력 파일명 (예: "Figure2_Alternative_BarChart_WithErrorBar.png")
         """
         if not os.path.isfile(excel_path):
-            print(f"  [WARN] 엑셀 파일 없음: {excel_path}")
+            print(f"  ⚠️ 엑셀 파일 없음: {excel_path}")
             return
         
         try:
@@ -2482,7 +2787,7 @@ class Visualizer:
             print(f"  [Output] 오차막대 포함 막대그래프 생성 완료")
             
         except Exception as e:
-            print(f"  [WARN] 막대그래프 생성 실패: {e}")
+            print(f"  ⚠️ 막대그래프 생성 실패: {e}")
 
 
 
@@ -2496,7 +2801,7 @@ class Visualizer:
         try:
             from sta_bootstrap import bootstrap_auc_test
         except ImportError:
-            print("  [WARN] Bootstrap 검정을 위해 sta_bootstrap을 로드할 수 없습니다.")
+            print("  ⚠️ Bootstrap 검정을 위해 sta_bootstrap을 로드할 수 없습니다.")
             return None
 
         preds = predictions_dict or {}
@@ -2569,7 +2874,7 @@ class Visualizer:
             })
 
         if not bootstrap_results:
-            print("\n[WARN] Bootstrap 검정을 수행할 예측값이 없습니다.")
+            print("\n⚠️ Bootstrap 검정을 수행할 예측값이 없습니다.")
             return None
 
         bootstrap_df = pd.DataFrame(bootstrap_results)
@@ -2578,11 +2883,11 @@ class Visualizer:
             bootstrap_save_path = os.path.join(excel_save_dir, "Bootstrap_AUC_Comparison.xlsx")
             bootstrap_df.round(4).to_excel(bootstrap_save_path, index=False)
             print("\n" + "=" * 60)
-            print("[CHART] Bootstrap 검정 요약")
+            print("📊 Bootstrap 검정 요약")
             print("=" * 60)
             print(bootstrap_df.to_string(index=False))
             print("=" * 60)
-            print(f"\n[OK] Bootstrap 검정 완료! '{os.path.basename(bootstrap_save_path)}'를 확인하세요.")
+            print(f"\n✅ Bootstrap 검정 완료! '{os.path.basename(bootstrap_save_path)}'를 확인하세요.")
 
         self.plot_bootstrap_ci(bootstrap_df, filename_suffix=filename_suffix)
         self.plot_bootstrap_forest(bootstrap_df, filename_suffix=filename_suffix)
@@ -2976,13 +3281,13 @@ class Visualizer:
         
         # 모두 비어 있으면 스킵
         if not set1 and not set2 and (set3 is None or not set3):
-            print("  [WARN] 벤 다이어그램: 모든 집합이 비어 있어 스킵합니다.")
+            print("  ⚠️ 벤 다이어그램: 모든 집합이 비어 있어 스킵합니다.")
             return
         
         try:
             from matplotlib_venn import venn2, venn3
         except ImportError:
-            print("  [WARN] [Error] matplotlib-venn 라이브러리가 설치되지 않았습니다.")
+            print("  ⚠️ [Error] matplotlib-venn 라이브러리가 설치되지 않았습니다.")
             print("      설치: pip install matplotlib-venn")
             return
         
@@ -3000,11 +3305,11 @@ class Visualizer:
             # 색상 매핑: Set A (파랑), Set B (녹색), Set C (빨강), MWU (노란색)
             def get_set_color(label):
                 if 'Set A' in label or 'Set_A' in label:
-                    return '#0392cf'  # Set A: 파랑
+                    return '#6BAED6'  # Set A: 파랑
                 elif 'Set B' in label or 'Set_B' in label:
-                    return '#7bc043'  # Set B: 녹색
+                    return '#74C476'  # Set B: 녹색
                 elif 'Set C' in label or 'Set_C' in label:
-                    return '#ee4035'  # Set C: 빨강
+                    return '#FB6A4A'  # Set C: 빨강
                 elif 'MWU' in label:
                     return '#e6d3a3'  # MWU: 연한 베이지색
                 return None
@@ -3108,9 +3413,9 @@ class Visualizer:
             print(f"  [Output] 벤 다이어그램 저장 완료 ({'3 sets' if set3 else '2 sets'}) (PNG + SVG)")
             
         except ImportError:
-            print("  [WARN] [Error] matplotlib-venn 라이브러리가 설치되지 않았습니다.")
+            print("  ⚠️ [Error] matplotlib-venn 라이브러리가 설치되지 않았습니다.")
         except Exception as e:
-            print(f"  [WARN] 벤 다이어그램 생성 중 오류 발생: {e}")
+            print(f"  ⚠️ 벤 다이어그램 생성 중 오류 발생: {e}")
             import traceback
             traceback.print_exc()
 
@@ -3119,7 +3424,7 @@ class Visualizer:
         try:
             df = pd.read_excel(excel_path, sheet_name=sheet_name)
         except Exception as e:
-            print(f"  [WARN] 시트 '{sheet_name}' 읽기 실패: {e}")
+            print(f"  ⚠️ 시트 '{sheet_name}' 읽기 실패: {e}")
             return []
         if df.empty or len(df.columns) == 0:
             return []
@@ -3136,7 +3441,7 @@ class Visualizer:
         """
         벤 다이어그램 엑셀에서 MWU/SetA/SetB/SetC 시트를 읽어 3종 벤 다이어그램을 그립니다.
         excel_path 또는 path_candidates를 넘기면 해당 경로를 사용하고,
-        없으면 base_dir/04_Excel 상대 경로만 시도합니다.
+        없으면 기본 후보( base_dir/04_Excel, 상위폴더/my_test_run/04_Excel, 123_Excel )를 시도합니다.
         """
         excel_name = "Figure_Venn_Diagram_MWU_vs_LASSO.xlsx"
         if excel_path and os.path.isfile(excel_path):
@@ -3148,9 +3453,11 @@ class Visualizer:
                     chosen = p
                     break
         else:
-            # GitHub 업로드: 개인 Desktop 경로 제거, 프로젝트 상대 경로만 사용
+            base_abs = os.path.abspath(self.base_dir)
             cands = [
                 os.path.join(self.base_dir, "04_Excel", excel_name),
+                os.path.join(os.path.dirname(os.path.dirname(base_abs)), os.path.basename(self.base_dir), "04_Excel", excel_name),
+                os.path.join(os.path.expanduser("~"), "Desktop", "MK3", "123_Excel", excel_name),
             ]
             chosen = None
             for p in cands:
@@ -3158,7 +3465,7 @@ class Visualizer:
                     chosen = p
                     break
         if not chosen or not os.path.isfile(chosen):
-            print(f"  [WARN] Venn 엑셀 없음. 경로를 지정하거나 엑셀을 준비하세요.")
+            print(f"  ⚠️ Venn 엑셀 없음. 경로를 지정하거나 엑셀을 준비하세요.")
             return
         print(f"\n--- Venn Diagram (엑셀: {os.path.basename(chosen)}) ---")
         list_mwu = self._read_sheet_as_list(chosen, "MWU")
@@ -3192,7 +3499,7 @@ class Visualizer:
 
         ax_curve.plot([0, 1], [0, 1], "k:", label="Perfectly Calibrated", alpha=0.6)
 
-        color_map = {'Set A': '#0392cf', 'Set B': '#7bc043', 'Set C': '#ee4035'}
+        color_map = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
         marker_map = {'Set A': '^', 'Set B': 's', 'Set C': 'o'}
 
         def _lookup(mapping, name):
@@ -3313,7 +3620,7 @@ class Visualizer:
         angles += angles[:1]
 
         fig, ax = plt.subplots(figsize=(12, 8.4), subplot_kw=dict(polar=True))
-        color_map = {'Set A': '#0392cf', 'Set B': '#7bc043', 'Set C': '#ee4035'}
+        color_map = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
         marker_map = {'Set A': '^', 'Set B': 's', 'Set C': 'o'}
         linestyle_map = {'Set A': '-', 'Set B': '--', 'Set C': '-.'}
 
@@ -3392,7 +3699,7 @@ class Visualizer:
             # 필수 컬럼 확인
             required_keys = ['Variable', 'OR', 'CI_Lower', 'CI_Upper', 'P-value']
             if not all(key in col_map for key in required_keys):
-                print(f"  [WARN] 필수 컬럼을 찾을 수 없습니다.")
+                print(f"  ⚠️ 필수 컬럼을 찾을 수 없습니다.")
                 print(f"  실제 컬럼: {list(df.columns)}")
                 print(f"  찾은 매핑: {col_map}")
                 return
@@ -3415,10 +3722,10 @@ class Visualizer:
             ].copy()
             
             if len(plot_df) == 0:
-                print("  [WARN] p < 0.05인 유효한 OR 데이터가 없습니다.")
+                print("  ⚠️ p < 0.05인 유효한 OR 데이터가 없습니다.")
                 return
             
-            print(f"  ℹ p < 0.05 필터링: {len(plot_df)}개 변수 표시 (전체 {len(df_renamed)}개 중)")
+            print(f"  ℹ️ p < 0.05 필터링: {len(plot_df)}개 변수 표시 (전체 {len(df_renamed)}개 중)")
             
             # CI upper 클리핑
             plot_df_display = plot_df.copy()
@@ -3564,4 +3871,700 @@ class Visualizer:
             print(f"  [Output] Forest Plot 저장 완료: {png_path}")
             
         except Exception as e:
-            print(f"  [WARN] Forest Plot 생성 실패: {e}")
+            print(f"  ⚠️ Forest Plot 생성 실패: {e}")
+
+    def plot_lasso_stability_frequency(self, stability_df, set_name="", freq_threshold=75, filename_suffix="",
+                                       fixed_figsize=None, fixed_margins_in=None):
+        # [REVISION] fixed_figsize=(w, h) 인치, fixed_margins_in=(left, right, bottom, top) 인치: Set끼리 그림·축 크기를 같게 저장
+        """
+        [Output] LASSO Feature Selection Stability Frequency Bar Chart (0-100%)
+        stability_df: columns=['Feature', 'Frequency_Pct', 'Mean_Coefficient']
+        """
+        save_path = self._check_dir("02_FeatureSelection")
+        
+        df = stability_df.copy()
+        # Filter by threshold
+        df = df[df['Frequency_Pct'] >= freq_threshold].sort_values(by='Frequency_Pct', ascending=True)
+        
+        if df.empty:
+            print(f"  [Warning] No features met the {freq_threshold}% frequency threshold for {set_name}.")
+            return
+
+        # Figure sizing based on number of stable features
+        base_fig_height = getattr(self, 'FIG_HEIGHT', 8)
+        base_fig_width = getattr(self, 'FIG_WIDTH', 10)
+        fig_height = max(base_fig_height, len(df) * 0.3)
+        fig_width = max(base_fig_width, fig_height / 0.6)
+        fixed_layout = bool(fixed_figsize and fixed_margins_in)  # [REVISION]
+        if fixed_layout:
+            fig_width, fig_height = fixed_figsize
+
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+        
+        # [REVISION] LASSO 색: SHAP과 통일. label 1 = normal이므로 계수 < 0 = sarcopenia 쪽(빨강), > 0 = normal 쪽(파랑)
+        colors = ['#4A90D9' if coef > 0 else '#FF6B6B' for coef in df['Mean_Coefficient']]
+        
+        y_positions = np.arange(len(df))
+        ax.barh(y_positions, df['Frequency_Pct'], height=0.6, color=colors, edgecolor='#444444', linewidth=0.8)
+
+        # Y-axis feature labels
+        if hasattr(self, 'format_plot_feature_label'):
+            display_y = [self.format_plot_feature_label(str(n)) for n in df['Feature']]
+        else:
+            display_y = [str(n) for n in df['Feature']]
+            
+        ax.set_yticks(y_positions)
+        ax.set_yticklabels(display_y, fontsize=10)
+        ax.tick_params(axis='y', length=5, width=1, direction='out', labelcolor='black')
+
+        # X-axis settings (0 to 100 percentage)
+        ax.set_xlim(0, 105)
+        ax.set_xticks([0, 25, 50, 75, 100])
+        ax.tick_params(axis='x', labelsize=10)
+        
+        # Threshold line (e.g., 75% or 80%)
+        ax.axvline(x=freq_threshold, color='gray', linestyle='--', linewidth=1.2, alpha=0.8)
+
+        ax.grid(True, axis='x', linestyle='--', linewidth=0.7, color='lightgray', alpha=0.7)
+        ax.grid(False, axis='y')
+
+        # Title & Labels
+        # [REVISION] LASSO stability: 제목 제거
+        ax.set_xlabel("Selection Frequency Across Folds (%)", fontsize=11, labelpad=10)
+
+        # Italicize microbiome labels if helper exists
+        if hasattr(self, '_is_microbiome_label'):
+            for tick_lbl, raw in zip(ax.get_yticklabels(), df['Feature']):
+                tick_lbl.set_fontstyle("italic" if self._is_microbiome_label(str(raw)) else "normal")
+
+        # Spines
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        for spine_name in ('left', 'bottom'):
+            ax.spines[spine_name].set_visible(True)
+            ax.spines[spine_name].set_linewidth(1.0)
+            ax.spines[spine_name].set_color('black')
+
+        if fixed_layout:  # [REVISION] 여백 고정 (tight_layout 대신)
+            ml, mr, mb, mt = fixed_margins_in
+            fig.subplots_adjust(left=ml / fig_width, right=1 - mr / fig_width, bottom=mb / fig_height, top=1 - mt / fig_height)
+        else:
+            plt.tight_layout()
+        
+        # Save figure safely
+        suffix = f"_{filename_suffix}" if filename_suffix else ""
+        base_name = f"Figure_LASSO_Stability_Freq{suffix}.png"
+        
+        if hasattr(self, '_get_filename'):
+            filename = self._get_filename(base_name)
+        else:
+            filename = base_name
+            
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches=None if fixed_layout else 'tight')  # [REVISION]
+            
+        plt.close(fig)
+        print(f"  [Output] LASSO Stability Frequency plot saved: {os.path.basename(final_path)}")
+
+    # ==========================================
+    # 5. CLINICAL VALIDATION & ADVANCED PLOTS
+    # ==========================================
+    
+    def plot_mean_roc_curves(self, oof_data_dict, filename="Figure4_Mean_ROC_Curves.png"):
+        """
+        [Output] Mean ROC Curves comparing models based on Out-of-Fold (OOF) probabilities.
+        oof_data_dict: dict formatted as {'Set A': {'y_true': [...], 'y_prob': [...]}, 'Set C': ...}
+        """
+        from sklearn.metrics import roc_curve, auc
+        import os
+        
+        save_path = self._check_dir("03_ModelPerformance")
+        fig, ax = plt.subplots(figsize=(8, 8))
+        
+        colors = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
+        
+        for set_name, data in oof_data_dict.items():
+            if data is None or len(data['y_prob']) == 0: continue
+            
+            # OOF 확률은 P(sarcopenia=0). 엑셀 AUROC와 같이 사건도 class 0.
+            fpr, tpr, _ = roc_curve(data['y_true'], data['y_prob'], pos_label=0)
+            roc_auc = auc(fpr, tpr)
+            
+            c = colors.get(set_name, '#333333')
+            ax.plot(fpr, tpr, color=c, lw=2.5, label=f'{set_name} (AUC = {roc_auc:.3f})')
+            
+        ax.plot([0, 1], [0, 1], color='gray', lw=1.5, linestyle='--')
+        ax.set_xlim([0.0, 1.0])
+        ax.set_ylim([0.0, 1.05])
+        ax.set_xlabel('False Positive Rate (1 - Specificity)', fontsize=12, labelpad=10)
+        ax.set_ylabel('True Positive Rate (Sensitivity)', fontsize=12, labelpad=10)
+        ax.set_title('Cross-Validated ROC Curves (OOF Probabilities)', fontsize=14, fontweight='bold', pad=15)
+        ax.legend(loc="lower right", fontsize=11, frameon=True, edgecolor='black')
+        ax.grid(False)  # [REVISION] ROC: 격자 제거
+        # [REVISION] ROC: 축 숫자 축소, 0.0 대신 꼭짓점 대각선 아래에 0 하나만 표시
+        from matplotlib.ticker import FixedLocator, FuncFormatter
+        roc_ticks = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+        roc_fmt = FuncFormatter(lambda v, _: "" if abs(v) < 1e-9 else f"{v:.1f}")
+        for axis in (ax.xaxis, ax.yaxis):
+            axis.set_major_locator(FixedLocator(roc_ticks))
+            axis.set_major_formatter(roc_fmt)
+        ax.tick_params(axis='both', labelsize=12)
+        ax.text(-0.015, -0.015, "0", transform=ax.transAxes, ha='right', va='top', fontsize=12)
+        
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        for spine_name in ('left', 'bottom'):
+            ax.spines[spine_name].set_linewidth(1.2)
+            
+        plt.tight_layout()
+        
+        # Safe Save
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] ROC Curve saved: {os.path.basename(final_path)}")
+
+    def plot_confusion_matrices(self, oof_data_dict, class_names=["Sarcopenia (0)", "Normal (1)"], filename="Figure5_Confusion_Matrices.png"):
+        """
+        [Output] Confusion matrices computed at the optimal Youden's J threshold.
+        oof_data_dict: dict formatted as {'Set A': {'y_true': [...], 'y_prob': [...]}, ...}
+        """
+        from sklearn.metrics import roc_curve, confusion_matrix
+        import os
+        
+        save_path = self._check_dir("03_ModelPerformance")
+        num_sets = len([k for k, v in oof_data_dict.items() if v is not None])
+        if num_sets == 0: return
+        
+        fig, axes = plt.subplots(1, num_sets, figsize=(5 * num_sets, 5))
+        if num_sets == 1: axes = [axes]
+        
+        idx = 0
+        for set_name, data in oof_data_dict.items():
+            if data is None or len(data['y_prob']) == 0: continue
+            
+            y_true = np.array(data['y_true'])
+            y_prob = np.array(data['y_prob'])
+            
+            # Find optimal Youden's J Threshold
+            fpr, tpr, thresholds = roc_curve(y_true, y_prob)
+            youden_j = tpr - fpr
+            optimal_idx = np.argmax(youden_j)
+            opt_thresh = thresholds[optimal_idx]
+            
+            y_pred = (y_prob >= opt_thresh).astype(int)
+            cm = confusion_matrix(y_true, y_pred)
+            
+            ax = axes[idx]
+            sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False, ax=ax,
+                        xticklabels=class_names, yticklabels=class_names,
+                        annot_kws={"size": 14, "weight": "bold"})
+            ax.set_title(f'{set_name}\n(Threshold: {opt_thresh:.3f})', fontsize=12, fontweight='bold', pad=10)
+            ax.set_ylabel('True Clinical Diagnosis', fontsize=11)
+            ax.set_xlabel('Predicted Risk Class', fontsize=11)
+            idx += 1
+            
+        plt.tight_layout()
+        
+        # Safe Save
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] Confusion Matrices saved: {os.path.basename(final_path)}")
+
+    def plot_confusion_matrices_from_counts(self, metrics_df, filename="Figure5_Confusion_Matrices.png",
+                                            panel_size_in=(3.1, 3.2), compact=False):
+        # [REVISION] 글자 크기: panel_size_in = 패널 하나의 (가로, 세로) 인치. compact=True면 눈금 이름을 바깥 행·열에만 두고 class 이름을 두 줄로 쓴다
+        """
+        Final_Model_Metrics_Average.xlsx의 TP/TN/FP/FN으로 Set × Model 행렬을 각각 그린다.
+        엑셀의 양성은 sarcopenia(0): TP=실제 0·예측 0, FN=실제 0·예측 1, FP=실제 1·예측 0, TN=실제 1·예측 1.
+        """
+        import os
+        save_path = self._check_dir("03_ModelPerformance")
+        df = metrics_df.copy()
+        required = {'Set', 'Model', 'TP', 'TN', 'FP', 'FN'}
+        missing = required - set(df.columns)
+        if missing:
+            print(f"  [Warning] Confusion matrix columns missing: {sorted(missing)}")
+            return
+
+        if hasattr(self, '_format_set_name'):
+            df['Set'] = df['Set'].apply(self._format_set_name)
+        df['Set'] = df['Set'].replace({
+            'Set_A (Clinical)': 'Set A', 'Set_B (Microbiome)': 'Set B', 'Set_C (Integrated)': 'Set C',
+            'Set_A': 'Set A', 'Set_B': 'Set B', 'Set_C': 'Set C',
+        })
+
+        set_order = [s for s in ['Set A', 'Set B', 'Set C'] if s in set(df['Set'])]
+        model_order = sorted(df['Model'].dropna().unique().tolist())
+        if not set_order or not model_order:
+            print("  [Warning] No Set/Model rows for confusion matrices.")
+            return
+
+        n_rows, n_cols = len(set_order), len(model_order)
+        fig, axes = plt.subplots(n_rows, n_cols, figsize=(panel_size_in[0] * n_cols, panel_size_in[1] * n_rows))  # [REVISION]
+        axes = np.atleast_2d(axes)
+        class_names = ["Sarcopenia (0)", "Normal (1)"]
+        if compact:  # [REVISION]
+            class_names = ["Sarcopenia\n(0)", "Normal\n(1)"]
+
+        for r, set_name in enumerate(set_order):
+            for c, model in enumerate(model_order):
+                ax = axes[r, c]
+                row = df[(df['Set'] == set_name) & (df['Model'] == model)]
+                if row.empty:
+                    ax.axis('off')
+                    continue
+                rec = row.iloc[0]
+                tp, fn = int(rec['TP']), int(rec['FN'])
+                fp, tn = int(rec['FP']), int(rec['TN'])
+                cm = np.array([[tp, fn], [fp, tn]])
+                sns.heatmap(
+                    cm, annot=True, fmt='d', cmap='Blues', cbar=False, ax=ax,
+                    xticklabels=class_names, yticklabels=class_names,
+                    annot_kws={"size": 8, "weight": "bold"},  # [REVISION] 칸 안 숫자 11→9→8pt
+                )
+                thresh = rec['Optimal_Threshold'] if 'Optimal_Threshold' in rec.index else np.nan
+                # [REVISION] thr 숫자 표시. inf(Youden 최적점이 첫 임계값)는 '—†'
+                if pd.isna(thresh):
+                    thr_txt = ""
+                elif np.isinf(float(thresh)):
+                    thr_txt = "thr —†"
+                else:
+                    thr_txt = f"thr {float(thresh):.3f}"
+                # [REVISION] 모델명은 bold, thr는 일반체
+                if compact:
+                    if r == 0:
+                        ax.set_title(model, fontsize=9, fontweight='bold', pad=14 if thr_txt else 6)
+                    else:
+                        ax.set_title(" ", fontsize=9, fontweight='bold', pad=14 if thr_txt else 6)
+                    if thr_txt:
+                        ax.text(0.5, 1.01, thr_txt, transform=ax.transAxes, ha='center', va='bottom',
+                                fontsize=8, fontweight='normal', clip_on=False)
+                else:
+                    ax.set_title(f"{set_name} | {model}", fontsize=9, fontweight='bold', pad=14 if thr_txt else 6)
+                    if thr_txt:
+                        ax.text(0.5, 1.01, thr_txt, transform=ax.transAxes, ha='center', va='bottom',
+                                fontsize=8, fontweight='normal', clip_on=False)
+                ax.set_xlabel("Predicted", fontsize=8)
+                ax.set_ylabel("True" if c == 0 else "", fontsize=8)
+                ax.tick_params(axis='both', labelsize=7)
+                if compact:  # [REVISION] 바깥 행·열에만 눈금 이름
+                    plt.setp(ax.get_yticklabels(), rotation=0, va='center', multialignment='center')
+                    plt.setp(ax.get_xticklabels(), rotation=0, ha='center', multialignment='center')
+                    ax.set_xlabel("")
+                    # [REVISION] 행 왼쪽 축 이름 자리에 Set 이름 ("True"·"Predicted"는 그림 전체에 한 번씩)
+                    ax.set_ylabel(set_name if c == 0 else "", fontsize=10, fontweight='bold')
+                    if r < n_rows - 1:
+                        ax.set_xticklabels([])
+                    if c > 0:
+                        ax.set_yticklabels([])
+
+        # [REVISION] 논문 Figure 4: 제목 제거
+        if compact:  # [REVISION] "True"·"Predicted"를 패널 묶음 바로 왼쪽·아래에 한 번씩
+            from matplotlib.transforms import Bbox
+            plt.tight_layout()
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            to_fig = fig.transFigure.inverted()
+            outer = Bbox.union([a.get_tightbbox(renderer) for a in axes.flat]).transformed(to_fig)
+            panels = Bbox.union([a.get_position() for a in axes.flat])
+            gap_x, gap_y = 0.14 / fig.get_figwidth(), 0.06 / fig.get_figheight()
+            fig.text(outer.x0 - gap_x, (panels.y0 + panels.y1) / 2, "True", rotation=90,
+                     ha='right', va='center', fontsize=9)
+            fig.text((panels.x0 + panels.x1) / 2, outer.y0 - gap_y, "Predicted",
+                     ha='center', va='top', fontsize=9)
+        else:
+            plt.tight_layout()
+
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(ch for ch in filename if ch not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=200, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] Confusion Matrices saved: {os.path.basename(final_path)} ({n_rows * n_cols} panels)")
+        # 선택: PAPER_FIGURES_DIR 환경변수가 있으면 논문용 이름으로 복사
+        import shutil
+        _paper = os.environ.get("PAPER_FIGURES_DIR", "").strip()
+        if _paper:
+            os.makedirs(_paper, exist_ok=True)
+            _dst = os.path.join(_paper, "Fig 4 - confusion matrix.png")
+            shutil.copy2(final_path, _dst)
+            print(f"  [Output] paper_names: {_dst}")
+
+    def plot_decision_curve_analysis(self, oof_data_dict, filename="Figure6_Decision_Curve_Analysis.png"):
+        """
+        [Output] Decision Curve Analysis (Net Benefit vs. Threshold Probability).
+        """
+        import os
+        save_path = self._check_dir("03_ModelPerformance")
+        fig, ax = plt.subplots(figsize=(8, 6))  # [REVISION] 캔버스 원상복귀
+        
+        colors = {'Set A': '#6BAED6', 'Set B': '#74C476', 'Set C': '#FB6A4A'}
+        pt_arr = np.linspace(0.01, 0.99, 100)
+        y_true_ref = None
+
+        # OOF 확률은 P(sarcopenia=0). 기준 이상이면 sarcopenia로 예측하고, 사건도 class 0.
+        for set_name, data in oof_data_dict.items():
+            if data is None or len(data['y_prob']) == 0: continue
+
+            y_true = np.asarray(data['y_true'])
+            y_prob = np.asarray(data['y_prob'])
+            y_true_ref = y_true
+            nb_df = self._dca_net_benefit(y_true, y_prob, pt_arr)
+
+            c = colors.get(set_name, '#333333')
+            ax.plot(nb_df['Threshold'], nb_df['Net_Benefit'], color=c, lw=2, label=f'{set_name}')
+
+        if y_true_ref is not None:
+            y_all = np.ones_like(y_true_ref, dtype=float)
+            treat_all = self._dca_net_benefit(y_true_ref, y_all, pt_arr)
+            ax.plot(treat_all['Threshold'], treat_all['Net_Benefit'], color='black', lw=1.5, linestyle=':', label='Treat All')
+            prevalence = float(np.mean(y_true_ref == 0))
+        else:
+            prevalence = 0.5
+
+        ax.axhline(0, color='black', lw=1.5, linestyle='-', label='Treat None')
+
+        ax.set_xlim([0.0, 1.0])
+        y_top = max(0.5, prevalence + 0.1)
+        ax.set_ylim([-0.3, y_top])
+        # [REVISION] y축 -0.3 눈금 라벨은 표시하지 않음 (범위는 유지)
+        ax.set_yticks([t for t in [-0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5] if t <= y_top + 1e-9])
+        # [REVISION] 축 제목: FONT_SCALE(1.8) 후 ≈14pt
+        _dca_axis_label_fs = 14.0 / 1.8
+        ax.set_xlabel('Threshold Probability', fontsize=_dca_axis_label_fs, labelpad=10)
+        ax.set_ylabel('Net Benefit', fontsize=_dca_axis_label_fs, labelpad=10)
+        ax.tick_params(axis='both', labelsize=8)  # [REVISION] DCA: 축 눈금 숫자만 축소
+        # [REVISION] 논문 Figure 5A: 제목 제거. 범례 fontsize 7
+        ax.legend(loc="upper right", fontsize=7, frameon=True, edgecolor='black')
+        ax.grid(False)  # [REVISION] DCA: 격자 제거
+        
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        
+        plt.tight_layout()
+        
+        # Safe Save
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] DCA saved: {os.path.basename(final_path)}")
+
+    def plot_nri_summary(self, nri_df, filename="Figure7_NRI_Summary.png"):
+        """
+        [Output] NRI Breakdown Bar Chart (Events vs Non-Events Reclassified)
+        nri_df expects standard rows representing NRI components.
+        """
+        import os
+        save_path = self._check_dir("03_ModelPerformance")
+        
+        # Ensure correct column targeting (adapt names based on your Excel sheet's exact structure)
+        # Assumes df has 'Component' and 'Value' columns for the breakdown
+        if 'Component' not in nri_df.columns or 'Value' not in nri_df.columns:
+            print("  [Warning] NRI Dataframe requires 'Component' and 'Value' columns. Skipping plot.")
+            return
+            
+        fig, ax = plt.subplots(figsize=(6, 4))
+        
+        colors = ['#4ECDC4' if val > 0 else '#FF6B6B' for val in nri_df['Value']]
+        sns.barplot(data=nri_df, x='Value', y='Component', palette=colors, ax=ax, edgecolor='black', linewidth=1)
+        
+        ax.axvline(0, color='black', lw=1.2, linestyle='-')
+        ax.set_xlabel('Reclassification Improvement', fontsize=11, labelpad=10)
+        ax.set_ylabel('')
+        ax.set_title('Net Reclassification Improvement (Set C vs. Set A)', fontsize=12, fontweight='bold', pad=15)
+        
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.grid(True, axis='x', linestyle='--', alpha=0.6)
+        
+        plt.tight_layout()
+        
+        # Safe Save
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] NRI Summary saved: {os.path.basename(final_path)}")
+
+    def plot_nri_comparisons(self, stat_df, filename="Figure7_NRI_Summary.png"):
+        """
+        Best_Model_NRI 시트의 비교(A vs C, B vs C, A vs B)를 한 그림에 나란히 그린다.
+        막대 = NRI, 오차막대 = bootstrap 95% CI (CI 문자열 "[lo, hi]"가 있을 때).
+        """
+        import os
+        import re as _re
+        save_path = self._check_dir("03_ModelPerformance")
+
+        components = [
+            ('Total NRI', 'Total_NRI', 'Total_NRI_95CI'),
+            ('Event NRI (Sarcopenia)', 'Event_NRI', 'Event_NRI_95CI'),
+            ('Non-Event NRI (Normal)', 'Non-Event_NRI', 'Non-Event_NRI_95CI'),
+        ]
+
+        def _parse_ci(text):
+            nums = _re.findall(r'-?\d+\.?\d*', str(text))
+            return (float(nums[0]), float(nums[1])) if len(nums) >= 2 else None
+
+        n = len(stat_df)
+        if n == 0:
+            print("  [Warning] No NRI rows to plot.")
+            return
+
+        all_vals = []
+        for _, row in stat_df.iterrows():
+            for _, val_col, ci_col in components:
+                all_vals.append(float(row[val_col]))
+                ci = _parse_ci(row.get(ci_col, ''))
+                if ci:
+                    all_vals.extend(ci)
+        lim = max(0.5, max(abs(v) for v in all_vals) * 1.35)
+
+        fig, axes = plt.subplots(1, n, figsize=(5.5 * n, 5.8), sharey=True)  # [REVISION] 캔버스 원상복귀
+        axes = np.atleast_1d(axes)
+        y_pos = np.arange(len(components))
+
+        for ax, (_, row) in zip(axes, stat_df.iterrows()):
+            values = [float(row[val_col]) for _, val_col, _ in components]
+            colors = ['#4ECDC4' if v > 0 else '#FF6B6B' for v in values]
+            ax.barh(y_pos, values, color=colors, edgecolor='black', linewidth=1, height=0.6)
+
+            for i, (_, _, ci_col) in enumerate(components):
+                ci = _parse_ci(row.get(ci_col, ''))
+                if ci:
+                    ax.errorbar(values[i], y_pos[i], xerr=[[values[i] - ci[0]], [ci[1] - values[i]]],
+                                fmt='none', ecolor='#222222', elinewidth=1.1, capsize=4)
+                gap = lim * 0.03
+                if values[i] >= 0:
+                    ax.text((ci[1] if ci else values[i]) + gap, y_pos[i], f"{values[i]:.3f}", va='center', ha='left', fontsize=10)
+                else:
+                    ax.text((ci[0] if ci else values[i]) - gap, y_pos[i], f"{values[i]:.3f}", va='center', ha='right', fontsize=10)
+
+            base_model = str(row.get('Baseline_Model', '')).split(' (')[-1].split(' - ')[0]
+            new_model = str(row.get('New_Model', '')).split(' (')[-1].split(' - ')[0]
+            ax.set_title(f"{row.get('Comparison', '')}\n{base_model} → {new_model}", fontsize=12, fontweight='bold',
+                         pad=36)  # [REVISION] 제목과 그래프 사이 간격
+            ax.axvline(0, color='black', lw=1.2)
+            ax.set_xlim(-lim, lim)
+            ax.set_xlabel('')
+            ax.tick_params(axis='x', labelsize=10)
+            ax.grid(True, axis='x', linestyle='--', alpha=0.6)
+            ax.spines['top'].set_visible(False)
+            ax.spines['right'].set_visible(False)
+
+        axes[0].set_yticks(y_pos)
+        axes[0].set_yticklabels([label for label, _, _ in components], fontsize=11)
+        axes[0].invert_yaxis()
+        # [REVISION] 논문 Figure 5B: 전체 제목 제거. x축 이름은 가운데 패널 아래에 한 번
+        from matplotlib.text import Annotation
+        fig.tight_layout()
+        fig.add_artist(Annotation('Reclassification Improvement', xy=(0.5, 0), xycoords=axes[n // 2].transAxes,
+                                  xytext=(0, -26), textcoords='offset points',
+                                  ha='center', va='top', fontsize=11))
+
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] NRI Comparisons saved: {os.path.basename(final_path)}")
+
+    def _format_shap_feature_ticks(self, ax):
+        """[REVISION] SHAP y축: 미생물 변수는 접두(B.Bai. 등)를 뺀 학명으로 바꾸고 이탤릭, 나머지는 그대로."""
+        ax.figure.canvas.draw()
+        labels = ax.get_yticklabels()
+        raw_names = [lbl.get_text() for lbl in labels]
+        fontsize = labels[0].get_fontsize() if labels else 10
+        ax.set_yticks(ax.get_yticks())
+        ax.set_yticklabels([self.format_plot_feature_label(n) for n in raw_names], fontsize=fontsize)
+        for lbl, raw in zip(ax.get_yticklabels(), raw_names):
+            lbl.set_fontstyle('italic' if self._is_microbiome_label(raw) else 'normal')
+
+    def plot_shap_from_excel(self, excel_path, max_display=20, summary_figsize=None, bar_figsize=None):
+        # [REVISION] summary_figsize / bar_figsize=(가로, 세로) 인치: 변수 개수와 상관없이 캔버스 고정
+        """
+        main_p_revisionver.py가 저장한 SHAP_Values_{Set}_{Model}.xlsx로 summary(beeswarm)와 평균 |SHAP| 막대그래프를 그린다.
+        SHAP은 class 0 (Sarcopenia) 기준: 양수 = 근감소증 쪽으로 기여.
+        """
+        save_path = self._check_dir("03_ModelPerformance")
+        shap_df = pd.read_excel(excel_path, sheet_name='SHAP_Values', index_col=0)
+        feat_df = pd.read_excel(excel_path, sheet_name='Feature_Values', index_col=0)[shap_df.columns]
+        mean_df = pd.read_excel(excel_path, sheet_name='Mean_Abs_SHAP')
+        info = pd.read_excel(excel_path, sheet_name='Info').iloc[0]
+        set_label = str(info.get('Set', ''))
+        model_label = str(info.get('Model', ''))
+        tag = os.path.splitext(os.path.basename(excel_path))[0].replace('SHAP_Values_', '')
+
+        # [REVISION] summary만 세로를 키워 점 행 간격↑ (가로는 그대로 → Word 7pt 유지)
+        _sz = summary_figsize or (10, max(5, 0.4 * min(max_display, shap_df.shape[1]) + 2))
+        shap.summary_plot(shap_df.values, feat_df, max_display=max_display, show=False, plot_size=list(_sz))
+        fig = plt.gcf()
+        fig.set_size_inches(*_sz)
+        ax = plt.gca()
+        ax.set_xlabel('SHAP value', fontsize=11)  # [REVISION] (positive = toward sarcopenia) 제거
+        # [REVISION] SHAP summary: 제목 제거, 행별 점선(shap 기본 #cccccc)을 진하게
+        from matplotlib.colors import to_hex
+        for line in ax.get_lines():
+            if to_hex(line.get_color()) == '#cccccc':
+                line.set_color('#7F7F7F')
+                line.set_linewidth(0.9)
+        self._format_shap_feature_ticks(ax)  # [REVISION] 미생물: 짧은 학명 + 이탤릭
+        summary_name = self._get_filename(f"SHAP_Summary_{tag}.png")
+        fig.savefig(os.path.join(save_path, summary_name), dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] SHAP Summary saved: {summary_name}")
+
+        top = mean_df.sort_values('Mean_Abs_SHAP', ascending=False).head(max_display).iloc[::-1]
+        direction = {f: feat_df[f].astype(float).corr(shap_df[f].astype(float), method='spearman')
+                     if feat_df[f].std() > 0 and shap_df[f].std() > 0 else 0.0
+                     for f in top['Feature']}
+        colors = ['#FF6B6B' if direction[f] > 0 else '#4A90D9' for f in top['Feature']]
+        fig, ax = plt.subplots(figsize=(bar_figsize or (9, max(4, 0.35 * len(top) + 1.5))))  # [REVISION]
+        ax.barh(top['Feature'], top['Mean_Abs_SHAP'], color=colors, edgecolor='black', linewidth=0.6)
+        ax.set_xlabel('Mean |SHAP value|', fontsize=11)
+        ax.tick_params(axis='y', labelsize=10)
+        ax.tick_params(axis='x', labelsize=10)
+        self._format_shap_feature_ticks(ax)  # [REVISION] 미생물: 짧은 학명 + 이탤릭
+        # [REVISION] SHAP bar: 제목·범례 제거 (빨강 = sarcopenia, 파랑 = normal은 본문/caption)
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.grid(True, axis='x', linestyle='--', alpha=0.5)
+        fig.tight_layout()
+        bar_name = self._get_filename(f"SHAP_Bar_{tag}.png")
+        fig.savefig(os.path.join(save_path, bar_name), dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] SHAP Bar saved: {bar_name}")
+
+    def plot_spearman_correlation_heatmap(self, data_df, feature_names, target_col="DH", filename="Figure8_Spearman_DH.png"):
+        """
+        [Output] 1D Heatmap showing Spearman Correlation of Top LASSO Features vs Target (Dominant Handgrip).
+        """
+        import os
+        from scipy.stats import spearmanr
+        
+        save_path = self._check_dir("02_FeatureSelection")
+        
+        # Intersect available columns
+        available_features = [f for f in feature_names if f in data_df.columns]
+        if target_col not in data_df.columns or len(available_features) == 0:
+            print(f"  [Warning] Correlation targets missing in data. Check target_col='{target_col}' or feature names.")
+            return
+
+        corrs = []
+        p_vals = []
+        display_names = []
+        for feat in available_features:
+            coef, p = spearmanr(data_df[feat].fillna(data_df[feat].median()), data_df[target_col].dropna())
+            corrs.append(coef)
+            p_vals.append(p)
+            
+            # Use formatter if available
+            name = self.format_plot_feature_label(feat) if hasattr(self, 'format_plot_feature_label') else feat
+            if p < 0.05: name += "*"
+            if p < 0.01: name += "*"
+            if p < 0.001: name += "*"
+            display_names.append(name)
+            
+        corr_df = pd.DataFrame({'Correlation': corrs}, index=display_names)
+        
+        # Sort by magnitude of correlation
+        corr_df['Abs'] = corr_df['Correlation'].abs()
+        corr_df = corr_df.sort_values(by='Abs', ascending=False).drop(columns=['Abs'])
+
+        fig_height = max(4, len(corr_df) * 0.4)
+        fig, ax = plt.subplots(figsize=(3, fig_height))
+        
+        sns.heatmap(corr_df, annot=True, fmt=".2f", cmap="coolwarm", center=0,
+                    cbar_kws={'label': "Spearman's ρ"}, ax=ax, vmin=-0.6, vmax=0.6,
+                    annot_kws={"size": 10})
+                    
+        ax.set_title(f'Correlation with {target_col}\n(* p<0.05, ** p<0.01)', fontsize=11, fontweight='bold', pad=15)
+        ax.tick_params(axis='y', rotation=0, labelsize=10)
+        ax.tick_params(axis='x', bottom=False, labelbottom=False)
+        
+        plt.tight_layout()
+        
+        # Safe Save
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(c for c in filename if c not in '<>:"/\\|?*\n\r').strip())
+        with open(final_path, 'wb') as f:
+            fig.savefig(f, format='png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"  [Output] Spearman Heatmap saved: {os.path.basename(final_path)}")
+
+    def plot_spearman_results_from_excel(self, excel_path, filename="Figure8_Spearman_DH.png"):
+        """[REVISION] cluster spearman: 저장된 rho와 부트스트랩 p로 DH 상관 히트맵을 그린다."""
+        import os
+        if not os.path.isfile(excel_path):
+            print(f"  [Warning] Spearman excel not found: {excel_path}")
+            return
+        df = pd.read_excel(excel_path)
+        needed = {'Variable_1', 'Variable_2', 'Spearman_Rho', 'P-value'}
+        if not needed.issubset(df.columns):
+            print(f"  [Warning] Spearman excel is missing columns: {sorted(needed - set(df.columns))}")
+            return
+
+        rho = df.pivot(index='Variable_1', columns='Variable_2', values='Spearman_Rho').astype(float)
+        pvals = df.pivot(index='Variable_1', columns='Variable_2', values='P-value').astype(float)
+        order = rho.abs().iloc[0].sort_values(ascending=False).index if len(rho.index) else rho.columns
+        rho = rho[order]
+        pvals = pvals[order]
+
+        def _star(p):
+            if pd.isna(p):
+                return ""
+            if p < 0.001:
+                return "***"
+            if p < 0.01:
+                return "**"
+            if p < 0.05:
+                return "*"
+            return ""
+
+        annot = pd.DataFrame(index=rho.index, columns=rho.columns, dtype=object)
+        for r in rho.index:
+            for c in rho.columns:
+                annot.loc[r, c] = f"{rho.loc[r, c]:.2f}{_star(pvals.loc[r, c])}"
+
+        save_path = self._check_dir("02_FeatureSelection")
+        fig_width = max(8, len(rho.columns) * 0.85)
+        fig, ax = plt.subplots(figsize=(fig_width, 2.8))
+        sns.heatmap(
+            rho, annot=annot, fmt="", cmap="coolwarm", center=0, vmin=-1, vmax=1,
+            linewidths=0.4, linecolor="gray", cbar_kws={"label": "Spearman Rho"}, ax=ax,
+        )
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+        ax.set_xticklabels(
+            [self.format_plot_feature_label(c) if hasattr(self, "format_plot_feature_label") else c for c in rho.columns],
+            rotation=45, ha="right", fontsize=10,
+        )
+        for label, raw in zip(ax.get_xticklabels(), rho.columns):
+            label.set_fontstyle("italic" if self._is_microbiome_label(str(raw)) else "normal")
+        ax.tick_params(axis="y", rotation=0, labelsize=10)
+        plt.tight_layout()
+        safe_path = os.path.normpath(str(save_path).strip())
+        os.makedirs(safe_path, exist_ok=True)
+        final_path = os.path.join(safe_path, "".join(ch for ch in filename if ch not in '<>:"/\\|?*\n\r').strip())
+        fig.savefig(final_path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+        print(f"  [Output] Spearman heatmap from excel saved: {os.path.basename(final_path)}")

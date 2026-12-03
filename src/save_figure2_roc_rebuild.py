@@ -201,4 +201,4 @@ def save_figure2_roc_rebuild_excel(
                     )
         print(f"  [Output] Figure2 ROC 재현용 통합 엑셀 저장: {fname} (03_ModelPerformance, 04_Excel)")
     except Exception as e:
-        print(f"  [WARN] Figure2 ROC 재현용 통합 엑셀 저장 실패: {e}")
+        print(f"  ⚠️ Figure2 ROC 재현용 통합 엑셀 저장 실패: {e}")

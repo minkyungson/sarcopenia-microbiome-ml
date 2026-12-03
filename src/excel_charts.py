@@ -13,7 +13,7 @@ try:
     OPENPYXL_AVAILABLE = True
 except ImportError:
     OPENPYXL_AVAILABLE = False
-    print("[WARN] openpyxl이 설치되지 않아 엑셀 차트 생성 기능을 사용할 수 없습니다.")
+    print("⚠️ openpyxl이 설치되지 않아 엑셀 차트 생성 기능을 사용할 수 없습니다.")
     print("   설치: pip install openpyxl")
 
 
@@ -52,7 +52,7 @@ def add_lasso_path_chart(excel_path, chart_title="LASSO Hyperparameter Optimizat
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         return False
 
 
@@ -97,7 +97,7 @@ def add_lasso_features_chart(excel_path, sheet_name, chart_title="LASSO Selected
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         return False
 
 
@@ -140,7 +140,7 @@ def add_slope_chart(excel_path, chart_title="Performance Improvement"):
                 break
         
         if model_col is None or set_a_col is None or set_c_col is None:
-            print(f"  [WARN] 필요한 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
+            print(f"  ⚠️ 필요한 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
             return False
         
         # 엑셀 파일 열기
@@ -211,7 +211,7 @@ def add_slope_chart(excel_path, chart_title="Performance Improvement"):
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         import traceback
         traceback.print_exc()
         return False
@@ -252,7 +252,7 @@ def add_performance_boxplot_chart(excel_path, chart_title="Model Performance Dis
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         return False
 
 
@@ -291,7 +291,7 @@ def add_performance_table_chart(excel_path, chart_title="Model Performance Compa
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         return False
 
 
@@ -349,7 +349,7 @@ def add_roc_curves_chart(excel_path, chart_title="ROC Curves Comparison"):
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         return False
 
 
@@ -406,7 +406,7 @@ def add_dca_chart(excel_path, chart_title="Decision Curve Analysis (DCA)"):
         wb.save(excel_path)
         return True
     except Exception as e:
-        print(f"  [WARN] 차트 생성 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 차트 생성 실패 ({excel_path}): {e}")
         return False
 
 
@@ -450,7 +450,7 @@ def add_lasso_features_image_to_excel(excel_path, set_name="SetA"):
         
         # 엑셀 파일 읽기
         if not os.path.exists(excel_path):
-            print(f"  [WARN] 파일을 찾을 수 없습니다: {excel_path}")
+            print(f"  ⚠️ 파일을 찾을 수 없습니다: {excel_path}")
             return False
         
         # 첫 번째 시트 읽기
@@ -458,7 +458,7 @@ def add_lasso_features_image_to_excel(excel_path, set_name="SetA"):
         
         # 필요한 컬럼 확인
         if 'Feature' not in df.columns or 'Coefficient' not in df.columns:
-            print(f"  [WARN] 필요한 컬럼(Feature, Coefficient)이 없습니다: {excel_path}")
+            print(f"  ⚠️ 필요한 컬럼(Feature, Coefficient)이 없습니다: {excel_path}")
             return False
         
         # 데이터 정렬 (절대값 기준)
@@ -518,7 +518,7 @@ def add_lasso_features_image_to_excel(excel_path, set_name="SetA"):
             if temp_img_path and os.path.exists(temp_img_path):
                 os.remove(temp_img_path)
             
-            print(f"  [OK] 그래프 이미지 삽입 완료: {os.path.basename(excel_path)}")
+            print(f"  ✅ 그래프 이미지 삽입 완료: {os.path.basename(excel_path)}")
             return True
             
         except Exception as e:
@@ -527,7 +527,7 @@ def add_lasso_features_image_to_excel(excel_path, set_name="SetA"):
             raise e
             
     except Exception as e:
-        print(f"  [WARN] 그래프 이미지 삽입 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ 그래프 이미지 삽입 실패 ({excel_path}): {e}")
         return False
 
 
@@ -577,7 +577,7 @@ def add_slope_chart_image_to_excel(excel_path,
         
         # 엑셀 파일 읽기
         if not os.path.exists(excel_path):
-            print(f"  [WARN] 파일을 찾을 수 없습니다: {excel_path}")
+            print(f"  ⚠️ 파일을 찾을 수 없습니다: {excel_path}")
             return False
         
         # 첫 번째 시트 읽기
@@ -641,15 +641,15 @@ def add_slope_chart_image_to_excel(excel_path,
         
         # 필요한 컬럼 확인
         if actual_model_col not in df.columns and actual_model_col != df.index.name:
-            print(f"  [WARN] 모델 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
+            print(f"  ⚠️ 모델 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
             return False
         
         if actual_set_a_col not in df.columns:
-            print(f"  [WARN] Set A 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
+            print(f"  ⚠️ Set A 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
             return False
         
         if actual_set_c_col not in df.columns:
-            print(f"  [WARN] Set C 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
+            print(f"  ⚠️ Set C 컬럼을 찾을 수 없습니다. 사용 가능한 컬럼: {list(df.columns)}")
             return False
         
         # 데이터 준비
@@ -738,7 +738,7 @@ def add_slope_chart_image_to_excel(excel_path,
             if temp_img_path and os.path.exists(temp_img_path):
                 os.remove(temp_img_path)
             
-            print(f"  [OK] Slope Chart 이미지 삽입 완료: {os.path.basename(excel_path)}")
+            print(f"  ✅ Slope Chart 이미지 삽입 완료: {os.path.basename(excel_path)}")
             return True
             
         except Exception as e:
@@ -747,7 +747,7 @@ def add_slope_chart_image_to_excel(excel_path,
             raise e
             
     except Exception as e:
-        print(f"  [WARN] Slope Chart 이미지 삽입 실패 ({excel_path}): {e}")
+        print(f"  ⚠️ Slope Chart 이미지 삽입 실패 ({excel_path}): {e}")
         import traceback
         traceback.print_exc()
         return False
