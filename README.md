@@ -7,8 +7,8 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 ```
 .
 ├── main_p.py                 # Main analysis script
-├── input/Data/Final/
-│   └── dummy_data.xlsx       # Public dummy input data
+├── data/
+│   └── data.xlsx             # Public dummy input data
 ├── src/                      # Preprocessing, modeling, and visualization modules
 ├── output/                   # Created at runtime (gitignored)
 ├── requirements.txt
@@ -53,7 +53,7 @@ python main_p.py
 
 Default input path:
 
-- `input/Data/Final/dummy_data.xlsx` (sheet name: `Merged`)
+- `data/data.xlsx` (sheet name: `sheet1`)
 
 Outputs:
 
@@ -79,9 +79,9 @@ AUTO_CONFIRM=0 python main_p.py
 
 ## Data notes
 
-- This repository includes **synthetic dummy data only**, with **anonymized feature names** (`Microbe_001`, `Clin_001`, …) so real taxon / clinical variable names remain private until paper publication.
-- Do not commit real study data or the private name-mapping file (`private/feature_name_map.json`, gitignored).
-- For local runs with your own data, replace `dummy_data.xlsx` using the same sheet name (`Merged`) and keep a `DH` column. Rename columns to match `src/shared_features.py`, or restore real names locally via your private mapping.
+- This repository includes **synthetic dummy data only**, with placeholder names (`Taxon_1`–`Taxon_5`, `Clin_1`–`Clin_5`).
+- Do not commit real study data.
+- For local runs with your own data, replace `data/data.xlsx` using the same sheet name (`sheet1`) and keep a `DH` column plus `SampleID` in `group_participant_visit` form.
 - Target definition: `DH < 18` → sarcopenia (0), `DH ≥ 18` → normal (1)
 
 ## License and Acknowledgements
