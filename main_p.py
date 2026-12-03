@@ -1676,7 +1676,7 @@ clinic_cols = [c for c in CLINICAL_VARS if c in df.columns]
 
 if __name__ == '__main__':
     ## (1) Initializing the variables
-    RUN_MODE = 'LOPOCV' # IT should be (1) "LOPOCV" for leave one out group or (2) "5FOLDCV", for 5-fold CV repeated 100 times
+    RUN_MODE = '5FOLDCV' # IT should be (1) "LOPOCV" for leave one out group or (2) "5FOLDCV", for 5-fold CV repeated 100 times
 
     N_REPEATS = 100 if RUN_MODE == "5FOLDCV" else 1
     MASTER_SEED = 1906    #1906 

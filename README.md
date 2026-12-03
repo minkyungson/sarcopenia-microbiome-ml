@@ -18,7 +18,7 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 │   ├── models.py                  # Classifiers
 │   ├── model_search.py            # Hyperparameter search
 │   ├── roc_metrics.py             # 5-fold performance
-│   ├── visualization_p.py         # Figures
+│   ├── visualization_p.py         # Confusion matrix, SHAP, PCA
 │   ├── stable_pca.py              # PCA
 │   ├── sta_bootstrap.py           # AUC bootstrap
 │   └── sta_NRI.py                 # NRI
@@ -26,7 +26,7 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 └── LICENSE
 ```
 
-`output/` is created when `main_p.py` runs and is not stored in the repository.
+Result folders are created when `main_p.py` runs and are not stored in the repository. See Usage for where they are written.
 
 ## `src/` modules
 
@@ -37,7 +37,7 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 | `models.py` | Default ML classifiers (Logistic, RF, SVM, XGBoost, etc.) |
 | `model_search.py` | Hyperparameter grids for Smart Conservative GridSearch |
 | `roc_metrics.py` | 5-fold OOF evaluation and Table 2 / reproducibility metrics |
-| `visualization_p.py` | Plots (ROC, SHAP, PCA, calibration, Venn diagrams, etc.) |
+| `visualization_p.py` | Figures produced by `main_p.py`: confusion matrix, SHAP summary, and PCA (score plot, scree, loadings) |
 | `stable_pca.py` | Stable PCA inputs and plots |
 | `sta_bootstrap.py` | Bootstrap comparison of AUC |
 | `sta_NRI.py` | Net reclassification improvement |
@@ -62,19 +62,26 @@ From the project root:
 python main_p.py
 ```
 
+Cross-validation is switched in `main_p.py` with `RUN_MODE`. Only one mode runs.
+
+- `5FOLDCV` (default): 5-fold group cross-validation, repeated 100 times.
+- `LOPOCV`: leave-one-participant-out, one pass. Set `RUN_MODE = 'LOPOCV'` to use this instead of 5-fold.
+
 Default input path:
 
 - `data/data.xlsx` (sheet name: `sheet1`)
 
 Outputs:
 
-- Graphs, Excel files, and logs under `output/<date>_.../`
+- Graphs, Excel files, and the console log go in `{output root}/{YYYYMMDD}_run`.
+- If that folder already exists, the run uses `{YYYYMMDD}_run_(1)`, `{YYYYMMDD}_run_(2)`, and so on.
+- With `data/data.xlsx` in this repository and `BASE_OUTPUT_DIR` unset, the output root is the `output` folder four directories above that Excel file. That is two directories above the repository, not `./output` inside the clone.
 
 ## Environment variables (optional)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BASE_OUTPUT_DIR` | `./output` | Root directory for analysis outputs |
+| `BASE_OUTPUT_DIR` | `output` four directories above `data/data.xlsx` | Root directory for analysis outputs. Set this to a path such as `./output` to keep results inside the repository. |
 
 ## Data notes
 

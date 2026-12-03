@@ -9,7 +9,7 @@
 | `models.py` | 분류 모델 |
 | `model_search.py` | 모델 하이퍼파라미터 탐색 |
 | `roc_metrics.py` | 5-fold 성능 계산 |
-| `visualization_p.py` | 그림 |
+| `visualization_p.py` | `main_p.py`가 저장하는 혼동행렬, SHAP, PCA |
 | `stable_pca.py` | PCA 입력과 결과 |
 | `sta_bootstrap.py` | AUC 부트스트랩 |
 | `sta_NRI.py` | NRI 계산 |
