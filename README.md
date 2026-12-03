@@ -27,9 +27,7 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 | `visualization_p.py` | Plots (ROC, SHAP, PCA, calibration, Venn diagrams, etc.) |
 | `excel_charts.py` | Insert charts and images into Excel via openpyxl |
 | `save_figure2_roc_rebuild.py` | Rebuild and save Figure 2 ROC Excel outputs |
-| `shared_features.py` | Shared microbiome and clinical feature lists |
-| `feature_loader.py` | Load feature lists (from Excel path or `shared_features` defaults) |
-| `debug_roc_trace.py` | ROC / prediction debug tracing to JSON |
+| `stable_pca.py` | Stable PCA inputs and plots |
 
 ## Installation
 
@@ -63,19 +61,7 @@ Outputs:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AUTO_CONFIRM` | `1` | Skip interactive y/n prompts when `1`. Set to `0` to confirm manually. |
 | `BASE_OUTPUT_DIR` | `./output` | Root directory for analysis outputs |
-| `FEATURE_EXCEL_PATH` | (none) | If set, load feature lists from this Excel file first |
-
-Examples:
-
-```bash
-# Windows PowerShell
-$env:AUTO_CONFIRM="0"; python main_p.py
-
-# bash
-AUTO_CONFIRM=0 python main_p.py
-```
 
 ## Data notes
 
