@@ -45,7 +45,6 @@ from src.models import get_ml_models
 from src.model_search import get_gridsearch_config_for_model
 from src.visualization_p import Visualizer, calculate_idi, get_radar_metrics
 from src.excel_charts import add_lasso_features_image_to_excel, add_slope_chart_image_to_excel
-from src.save_figure2_roc_rebuild import save_figure2_roc_rebuild_excel
 from src.stable_pca import (
     SET_C_NAME, PCA_INPUT_FILENAME, PCA_RESULT_FILENAME,
     summarize_lasso_frequency, build_stable_pca_input, save_stable_pca_input, run_pca_from_input_excel,

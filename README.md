@@ -20,7 +20,6 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 │   ├── visualization_p.py         # Figures
 │   ├── excel_charts.py            # Insert figures into Excel
 │   ├── stable_pca.py              # PCA
-│   ├── save_figure2_roc_rebuild.py
 │   ├── sta_bootstrap.py           # AUC bootstrap
 │   └── sta_NRI.py                 # NRI
 ├── requirements.txt
@@ -40,7 +39,6 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 | `roc_metrics.py` | 5-fold OOF evaluation and Table 2 / reproducibility metrics |
 | `visualization_p.py` | Plots (ROC, SHAP, PCA, calibration, Venn diagrams, etc.) |
 | `excel_charts.py` | Insert charts and images into Excel via openpyxl |
-| `save_figure2_roc_rebuild.py` | Rebuild and save Figure 2 ROC Excel outputs |
 | `stable_pca.py` | Stable PCA inputs and plots |
 | `sta_bootstrap.py` | Bootstrap comparison of AUC |
 | `sta_NRI.py` | Net reclassification improvement |

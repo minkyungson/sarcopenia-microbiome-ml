@@ -12,6 +12,5 @@
 | `visualization_p.py` | 그림 |
 | `excel_charts.py` | 엑셀에 그림 삽입 |
 | `stable_pca.py` | PCA 입력과 결과 |
-| `save_figure2_roc_rebuild.py` | ROC 엑셀 저장 |
 | `sta_bootstrap.py` | AUC 부트스트랩 |
 | `sta_NRI.py` | NRI 계산 |
