@@ -6,16 +6,28 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 
 ```
 .
-├── main_p.py                 # Main analysis script
+├── main_p.py                      # Runs the full analysis
 ├── data/
-│   ├── README.md             # Input file format
-│   └── data.xlsx             # Public dummy input data
+│   ├── README.md                  # Input file format
+│   └── data.xlsx                  # Synthetic input (sheet: sheet1)
 ├── src/
-│   └── README.md             # What each module does
-├── output/                   # Created at runtime (gitignored)
+│   ├── README.md                  # What each module does
+│   ├── preprocessing.py           # CLR transform
+│   ├── feature_selection.py       # LASSO feature selection
+│   ├── models.py                  # Classifiers
+│   ├── model_search.py            # Hyperparameter search
+│   ├── roc_metrics.py             # 5-fold performance
+│   ├── visualization_p.py         # Figures
+│   ├── excel_charts.py            # Insert figures into Excel
+│   ├── stable_pca.py              # PCA
+│   ├── save_figure2_roc_rebuild.py
+│   ├── sta_bootstrap.py           # AUC bootstrap
+│   └── sta_NRI.py                 # NRI
 ├── requirements.txt
 └── LICENSE
 ```
+
+`output/` is created when `main_p.py` runs and is not stored in the repository.
 
 ## `src/` modules
 
