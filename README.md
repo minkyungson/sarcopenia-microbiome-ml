@@ -1,4 +1,5 @@
-# Integrating Gut Microbiome and Clinical Features Improves Sarcopenia Risk Stratification in Middle-Aged Women
+# Gut Microbiome Features and Discrimination of Concurrent Possible Sarcopenia in Middle-Aged Women: An Exploratory Secondary Analysis of a Randomized Controlled Trial
+
 
 Research code for a machine learning pipeline that integrates gut microbiome and clinical features for sarcopenia risk stratification in middle-aged women.
 
