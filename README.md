@@ -19,7 +19,6 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 │   ├── model_search.py            # Hyperparameter search
 │   ├── roc_metrics.py             # 5-fold performance
 │   ├── visualization_p.py         # Figures
-│   ├── excel_charts.py            # Insert figures into Excel
 │   ├── stable_pca.py              # PCA
 │   ├── sta_bootstrap.py           # AUC bootstrap
 │   └── sta_NRI.py                 # NRI
@@ -39,7 +38,6 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 | `model_search.py` | Hyperparameter grids for Smart Conservative GridSearch |
 | `roc_metrics.py` | 5-fold OOF evaluation and Table 2 / reproducibility metrics |
 | `visualization_p.py` | Plots (ROC, SHAP, PCA, calibration, Venn diagrams, etc.) |
-| `excel_charts.py` | Insert charts and images into Excel via openpyxl |
 | `stable_pca.py` | Stable PCA inputs and plots |
 | `sta_bootstrap.py` | Bootstrap comparison of AUC |
 | `sta_NRI.py` | Net reclassification improvement |
