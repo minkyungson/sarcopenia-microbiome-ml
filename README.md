@@ -17,9 +17,9 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 │   ├── feature_selection.py       # LASSO feature selection
 │   ├── models.py                  # Classifiers
 │   ├── model_search.py            # Hyperparameter search
-│   ├── roc_metrics.py             # 5-fold performance
+│   ├── roc_metrics.py             # Imported by visualization; 5-fold helpers unused by main
 │   ├── visualization_p.py         # Confusion matrix, SHAP, PCA
-│   ├── stable_pca.py              # PCA
+│   ├── stable_pca.py              # PCA input, coordinate, and loading Excel
 │   ├── sta_bootstrap.py           # AUC bootstrap
 │   └── sta_NRI.py                 # NRI
 ├── requirements.txt
@@ -36,9 +36,9 @@ Result folders are created when `main_p.py` runs and are not stored in the repos
 | `feature_selection.py` | LASSO-based feature selection (`SelectFromModel`) |
 | `models.py` | Default ML classifiers (Logistic, RF, SVM, XGBoost, etc.) |
 | `model_search.py` | Hyperparameter grids for Smart Conservative GridSearch |
-| `roc_metrics.py` | 5-fold OOF evaluation and Table 2 / reproducibility metrics |
+| `roc_metrics.py` | Contains 5-fold OOF and Table 2 helpers, which `main_p.py` does not call. The running 5-fold loop is `StratifiedGroupKFold` in `main_p.py`. `visualization_p.py` imports this file, so it has to stay. |
 | `visualization_p.py` | Figures produced by `main_p.py`: confusion matrix, SHAP summary, and PCA (score plot, scree, loadings) |
-| `stable_pca.py` | Stable PCA inputs and plots |
+| `stable_pca.py` | PCA input Excel, plus coordinate and loading Excel |
 | `sta_bootstrap.py` | Bootstrap comparison of AUC |
 | `sta_NRI.py` | Net reclassification improvement |
 
