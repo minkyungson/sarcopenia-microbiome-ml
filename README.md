@@ -8,8 +8,10 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 .
 ├── main_p.py                 # Main analysis script
 ├── data/
+│   ├── README.md             # Input file format
 │   └── data.xlsx             # Public dummy input data
-├── src/                      # Preprocessing, modeling, and visualization modules
+├── src/
+│   └── README.md             # What each module does
 ├── output/                   # Created at runtime (gitignored)
 ├── requirements.txt
 └── LICENSE
@@ -28,6 +30,8 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 | `excel_charts.py` | Insert charts and images into Excel via openpyxl |
 | `save_figure2_roc_rebuild.py` | Rebuild and save Figure 2 ROC Excel outputs |
 | `stable_pca.py` | Stable PCA inputs and plots |
+| `sta_bootstrap.py` | Bootstrap comparison of AUC |
+| `sta_NRI.py` | Net reclassification improvement |
 
 ## Installation
 

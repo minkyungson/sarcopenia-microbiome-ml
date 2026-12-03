@@ -2799,7 +2799,7 @@ class Visualizer:
         filename_suffix: plot_bootstrap_ci/forest 파일명 접미사 (예: "Step5.5")
         """
         try:
-            from sta_bootstrap import bootstrap_auc_test
+            from src.sta_bootstrap import bootstrap_auc_test
         except ImportError:
             print("  ⚠️ Bootstrap 검정을 위해 sta_bootstrap을 로드할 수 없습니다.")
             return None

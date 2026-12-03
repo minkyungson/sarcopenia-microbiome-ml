@@ -50,10 +50,10 @@ from src.stable_pca import (
     SET_C_NAME, PCA_INPUT_FILENAME, PCA_RESULT_FILENAME,
     summarize_lasso_frequency, build_stable_pca_input, save_stable_pca_input, run_pca_from_input_excel,
 )
-from sta_bootstrap import bootstrap_auc_test
-from sta_NRI import calculate_nri
+from src.sta_bootstrap import bootstrap_auc_test
+from src.sta_NRI import calculate_nri
 
-# 저장소 루트(=이 파일 위치)를 기준으로 src / sta_* 를 로드
+# 저장소 루트(=이 파일 위치)를 기준으로 src 를 로드
 _this_dir = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = _this_dir
 if _this_dir not in sys.path:
