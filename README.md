@@ -9,8 +9,6 @@ Research code for a machine learning pipeline that integrates gut microbiome and
 ├── main_p.py                 # Main analysis script
 ├── input/Data/Final/
 │   └── dummy_data.xlsx       # Public dummy input data
-├── OR/OR.py                  # Odds ratio / forest plot auxiliary analysis
-├── Heatmap/spearman_heatmap.py
 ├── src/                      # Preprocessing, modeling, and visualization modules
 ├── output/                   # Created at runtime (gitignored)
 ├── requirements.txt
@@ -60,13 +58,6 @@ Default input path:
 Outputs:
 
 - Graphs, Excel files, and logs under `output/<date>_.../`
-
-Run auxiliary scripts only:
-
-```bash
-python OR/OR.py
-python Heatmap/spearman_heatmap.py
-```
 
 ## Environment variables (optional)
 
